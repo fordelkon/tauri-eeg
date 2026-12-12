@@ -41,9 +41,9 @@ export const steps = [
     title: '保存脑电',
     software: 'ActiView → tauri-eeg',
     instructions: [
-      'ActiView：结束短测试，新建本次实验 BDF；每次使用不同文件名。',
-      '确认绿色 Saving，并观察 Total Saved 秒数持续增加。',
-      '将正式文件路径粘贴到 ActiView 的 Start File 文件名栏，再确认保存。',
+      '结束短测试，在本页为本次实验准备并复制新的正式 BDF 路径。',
+      '在 ActiView 点击 Start File，粘贴完整路径并开始保存。',
+      '核对文件名，确认绿色 Saving 和 Total Saved 秒数持续增加，再勾选保存确认。',
     ],
   },
   {

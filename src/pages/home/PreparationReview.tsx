@@ -1,4 +1,4 @@
-import type { ExperimentDestination } from '../../experiment/preparation';
+import type { ExperimentDestination, PreparationReadiness } from '../../experiment/preparation';
 import type { ExperimentPreferences } from '../../experiment/settings';
 import type { TriggerStatus } from '../../experiment/api';
 import type { EffectPreparationDraft } from './effectPreparationHandoff';
@@ -7,6 +7,7 @@ import type { ParadigmSessionKind } from '../../paradigm/types';
 import { sessionKindShortLabels } from '../../paradigm/paradigmSessionKinds';
 import styles from './ExperimentSettings.module.css';
 import guide from './ExperimentPreparation.module.css';
+import { steps } from './experimentPreparationSteps';
 type Props = {
   destinationLabel: string;
   destination: ExperimentDestination;
@@ -14,13 +15,9 @@ type Props = {
   effectDraft: EffectPreparationDraft;
   formal: boolean;
   status: TriggerStatus;
-  validatedLibrary: string;
-  library: string;
-  confirmed: boolean;
   preferences: ExperimentPreferences;
-  canEnter: boolean;
-  subjectMissing: boolean;
-  readiness: { blockers: string[] };
+  busy: boolean;
+  readiness: PreparationReadiness;
   goToStep: (step: number) => void;
 };
 export default function PreparationReview({
@@ -30,12 +27,8 @@ export default function PreparationReview({
   effectDraft,
   formal: formalModeSelected,
   status,
-  validatedLibrary,
-  library,
-  confirmed,
   preferences,
-  canEnter,
-  subjectMissing,
+  busy,
   readiness,
   goToStep,
 }: Props) {
@@ -94,34 +87,45 @@ export default function PreparationReview({
         </div>
         <div>
           <dt>视频素材</dt>
-          <dd>{validatedLibrary === library.trim() && validatedLibrary ? '已验证' : '需要验证'}</dd>
+          <dd>{readiness.steps.materials === 'ready' ? '已验证' : '需要验证'}</dd>
         </div>
         <div>
           <dt>BDF 保存</dt>
           <dd>
             {formal
-              ? confirmed
+              ? readiness.steps.recording === 'ready'
                 ? `操作者已确认 · ${preferences.expectedRecordingName || '未填写记录名'}`
                 : '尚未确认'
               : '排练无需保存'}
           </dd>
         </div>
       </dl>
-      {!canEnter && (
+      {!readiness.canEnter && (
         <div className={guide.blockers} role="status">
           <strong>还需要完成</strong>
           <ul>
-            {subjectMissing && (
-              <li>
-                <button type="button" className={styles.ghostButton} onClick={() => goToStep(0)}>
-                  返回第一步填写被试 ID
-                </button>
-              </li>
-            )}
             {readiness.blockers.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>
+          <div className={guide.revisit}>
+            {steps.map((item, index) =>
+              item.id !== 'review' && readiness.steps[item.id] === 'pending' ? (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={busy}
+                  className={styles.ghostButton}
+                  onClick={() => {
+                    goToStep(index);
+                    document.getElementById('preparation-title')?.focus();
+                  }}
+                >
+                  {item.id === 'plan' ? '返回第一步填写被试 ID' : `前往${item.title}`}
+                </button>
+              ) : null,
+            )}
+          </div>
         </div>
       )}
       <p className={styles.muted}>

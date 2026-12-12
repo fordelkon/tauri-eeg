@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
-import { open } from '@tauri-apps/plugin-dialog';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { useAuth } from '../auth/AuthContext';
 import { BdfAttachment } from './BdfAttachment';
-import { deleteRun, exportRun, listRuns, type ExperimentRun } from './api';
+import { listRuns, type ExperimentRun } from './api';
+import { canAssociateBdf, filterArchive } from './archiveView';
+import RunLogActions from './RunLogActions';
 import { isTauriAvailable } from '../ui/tauriEnvironment';
 import { describeFriendlyError } from '../ui/friendlyError';
-import { useConfirmDialog } from '../ui/useConfirmDialog';
 import { formatRunTimestamp, labelForEmotion } from '../pages/home/effectHistoryView';
 import {
   EFFECT_METHOD_OPTIONS,
@@ -28,55 +28,91 @@ const flowLabels: Record<string, string> = {
   personal_calibration: '个人校准',
   held_out_generation: '独立诱发',
 };
+const pageSize = 20;
+
 export default function ExperimentRunHistory() {
   const { currentUser } = useAuth();
-  const userId = currentUser?.id ?? null;
-  const { confirm, confirmDialogElement } = useConfirmDialog();
+  if (!isTauriAvailable() || !currentUser?.id) {
+    return <p className={styles.empty}>请登录桌面端查看实验记录。</p>;
+  }
+  return <RunList key={currentUser.id} userId={currentUser.id} />;
+}
+
+function RunList({ userId }: { userId: string }) {
+  const archiveRef = useRef<HTMLElement>(null);
   const [runs, setRuns] = useState<ExperimentRun[]>([]);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
-  const refresh = async () => {
-    setRuns(await listRuns(userId ?? undefined));
-  };
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [acting, setActing] = useState(false);
+  const [query, setQuery] = useState('');
+  const [limit, setLimit] = useState(pageSize);
+  const busy = loading || acting;
+  const matches = useMemo(() => filterArchive(runs, query), [runs, query]);
+
   useEffect(() => {
-    if (!isTauriAvailable() || !userId) return;
     let mounted = true;
-    void listRuns(userId)
+    void Promise.resolve()
+      .then(() => (mounted ? listRuns(userId) : []))
       .then((items) => {
-        if (mounted) setRuns(items);
+        if (mounted) setRuns(items.filter((item) => item.userId === userId));
       })
       .catch((failure: unknown) => {
         if (mounted) setError(describeFriendlyError(failure, '读取实验记录'));
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
       });
     return () => {
       mounted = false;
     };
-  }, [userId]);
-  const perform = async (action: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      await action();
-    } catch (failure) {
-      setError(describeFriendlyError(failure, '实验记录操作'));
-    } finally {
-      setBusy(false);
+  }, [userId, revision]);
+
+  useEffect(() => {
+    if (loading || revision > 0) return;
+    const archive = archiveRef.current?.closest('details');
+    const workspace = archive?.closest('#workspace-content');
+    if (
+      archive?.open &&
+      workspace &&
+      archive.getBoundingClientRect().bottom > workspace.getBoundingClientRect().bottom
+    ) {
+      archive.scrollIntoView({ block: 'start' });
     }
-  };
+  }, [loading, revision]);
+
   return (
-    <section className={styles.history} aria-label="实验记录">
+    <section className={styles.history} aria-label="实验记录" ref={archiveRef}>
       <header className={styles.listHeader}>
         <h2>实验记录</h2>
+        {runs.length > 0 && (
+          <input
+            type="search"
+            className={styles.search}
+            aria-label="按被试 ID 或记录编号查找"
+            placeholder="输入被试 ID 或记录编号"
+            value={query}
+            disabled={busy}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setLimit(pageSize);
+            }}
+          />
+        )}
         <button
           type="button"
           className={styles.tool}
-          disabled={busy || !isTauriAvailable()}
-          onClick={() => void perform(refresh)}
+          disabled={busy}
+          onClick={() => {
+            setLoading(true);
+            setError('');
+            setNotice('');
+            setRevision((n) => n + 1);
+          }}
         >
           <RefreshRoundedIcon fontSize="inherit" />
-          刷新记录
+          {loading ? '读取中…' : '刷新记录'}
         </button>
       </header>
       {error && (
@@ -89,115 +125,124 @@ export default function ExperimentRunHistory() {
           {notice}
         </p>
       )}
-      {!runs.length && (
+      {!loading && !error && !runs.length && (
         <p className={styles.empty}>暂无实验记录。完成实验后，可在这里查看。</p>
       )}
-      {runs.map((run) => (
-        <details className={styles.record} key={run.runId}>
-          <summary>
-            <span className={styles.identity}>
-              <strong>{run.subjectId || '未登记被试'}</strong>
-              <span className={styles.meta}>
-                {flowLabels[run.kind] ?? run.kind} · {run.mode === 'formal' ? '正式' : '排练'}
-                {run.mode === 'formal' &&
-                  !['running', 'active'].includes(run.status) &&
-                  (run.bdfFiles.length ? ' · BDF 已关联' : ' · BDF 待关联')}
-              </span>
-              <time dateTime={run.startedAt} title={new Date(run.startedAt).toLocaleString()}>
-                {formatRunTimestamp(run.startedAt)}
-              </time>
-            </span>
-            <span className={styles.status} data-status={run.status}>
-              {statusLabels[run.status] ?? run.status}
-            </span>
-            <ExpandMoreRoundedIcon aria-hidden="true" fontSize="small" />
-          </summary>
-          <div className={styles.detail}>
-            <dl className={styles.facts}>
-              {(run.emotion || run.condition) && (
-                <>
-                  <dt>实验条件</dt>
-                  <dd>
-                    {[
-                      run.emotion && labelForEmotion(run.emotion),
-                      run.condition && labelForCondition(run.condition),
-                      run.condition === 'regulation' &&
-                        run.method &&
-                        (EFFECT_METHOD_OPTIONS.find((option) => option.value === run.method)
-                          ?.label ??
-                          run.method),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </dd>
-                </>
-              )}
-            </dl>
-            {userId && (
-              <BdfAttachment
-                run={run}
-                userId={userId}
-                disabled={busy}
-                onSaved={(saved) =>
-                  setRuns((items) =>
-                    items.map((item) => (item.runId === saved.runId ? saved : item)),
-                  )
-                }
-              />
-            )}
-            <div className={styles.actions}>
-              <button
-                disabled={busy}
-                className={styles.tool}
-                onClick={() =>
-                  void perform(async () => {
-                    const folder = await open({
-                      directory: true,
-                      multiple: false,
-                      title: '选择实验日志导出目录',
-                    });
-                    if (typeof folder !== 'string') return;
-                    const result = await exportRun(run.runId, folder);
-                    setNotice(`实验日志已导出到 ${result.path}`);
-                  })
-                }
-              >
-                导出实验日志
-              </button>
-              <button
-                disabled={busy || run.status === 'running' || run.status === 'active'}
-                className={styles.remove}
-                onClick={() =>
-                  void perform(async () => {
-                    const ok = await confirm({
-                      title: '删除实验记录',
-                      description: `确定要删除被试 ${run.subjectId} 的本次实验记录（${run.runId}）吗？关联的事件记录和试次数据将被彻底删除，此操作不可逆。`,
-                      confirmText: '删除',
-                      cancelText: '取消',
-                      destructive: true,
-                    });
-                    if (!ok) return;
-                    await deleteRun(run.runId, userId ?? undefined);
-                    setNotice(`已删除实验记录：${run.runId}`);
-                    await refresh();
-                  })
-                }
-              >
-                删除记录
-              </button>
-            </div>
-            <p className={styles.runId}>
-              记录编号 <code>{run.runId}</code>
-            </p>
-          </div>
-        </details>
-      ))}
       {runs.length > 0 && (
+        <p role="status" className={styles.count}>
+          {matches.length
+            ? `显示 ${Math.min(matches.length, limit)} / ${matches.length} 条记录`
+            : '未找到匹配的实验记录。'}
+        </p>
+      )}
+      {matches.slice(0, limit).map((run) => (
+        <RunRecord
+          key={run.runId}
+          run={run}
+          userId={userId}
+          disabled={busy}
+          onBusyChange={setActing}
+          onSaved={(saved) =>
+            setRuns((items) => items.map((item) => (item.runId === run.runId ? saved : item)))
+          }
+          onDeleted={() => {
+            setNotice(`已删除实验记录：${run.runId}`);
+            setRuns((items) => items.filter((item) => item.runId !== run.runId));
+            if (runs.length === 1) setQuery('');
+          }}
+        />
+      ))}
+      {limit < matches.length && (
+        <button
+          type="button"
+          className={styles.tool}
+          disabled={busy}
+          onClick={() => setLimit((n) => n + pageSize)}
+        >
+          显示更多记录
+        </button>
+      )}
+      {matches.length > 0 && (
         <p className={styles.markerNote}>
           核对结束标记时，<b>61</b> 表示正常结束，<b>91</b> 表示中止。
         </p>
       )}
-      {confirmDialogElement}
     </section>
+  );
+}
+
+type RecordProps = {
+  run: ExperimentRun;
+  userId: string;
+  disabled: boolean;
+  onBusyChange: (active: boolean) => void;
+  onSaved: (run: ExperimentRun) => void;
+  onDeleted: () => void;
+};
+
+function RunRecord({ run, ...props }: RecordProps) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details
+      className={styles.record}
+      onToggle={(event) => {
+        if (event.currentTarget === event.target && event.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary>
+        <span className={styles.identity}>
+          <strong>{run.subjectId || '未登记被试'}</strong>
+          <span className={styles.meta}>
+            {flowLabels[run.kind] ?? run.kind} · {run.mode === 'formal' ? '正式' : '排练'}
+            {canAssociateBdf(run) && (run.bdfFiles.length ? ' · BDF 已关联' : ' · BDF 待关联')}
+          </span>
+          <time dateTime={run.startedAt} title={new Date(run.startedAt).toLocaleString()}>
+            {formatRunTimestamp(run.startedAt)} · 编号 {run.runId.slice(0, 8)}
+          </time>
+        </span>
+        <span className={styles.status} data-status={run.status}>
+          {statusLabels[run.status] ?? run.status}
+        </span>
+        <ExpandMoreRoundedIcon aria-hidden="true" fontSize="small" />
+      </summary>
+      {opened && <RunDetail key={JSON.stringify(run.bdfFiles)} {...props} run={run} />}
+    </details>
+  );
+}
+
+function RunDetail({ run, userId, disabled, onBusyChange, onSaved, onDeleted }: RecordProps) {
+  return (
+    <div className={styles.detail}>
+      <dl className={styles.facts}>
+        {(run.emotion || run.condition) && (
+          <>
+            <dt>实验条件</dt>
+            <dd>
+              {[
+                run.emotion && labelForEmotion(run.emotion),
+                run.condition && labelForCondition(run.condition),
+                run.condition === 'regulation' &&
+                  run.method &&
+                  (EFFECT_METHOD_OPTIONS.find((option) => option.value === run.method)?.label ??
+                    run.method),
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </dd>
+          </>
+        )}
+      </dl>
+      <BdfAttachment
+        run={run}
+        userId={userId}
+        disabled={disabled}
+        onBusyChange={onBusyChange}
+        onSaved={onSaved}
+      />
+      <RunLogActions {...{ run, userId, disabled, onBusyChange, onDeleted }} />
+      <p className={styles.runId}>
+        记录编号 <code>{run.runId}</code>
+      </p>
+    </div>
   );
 }

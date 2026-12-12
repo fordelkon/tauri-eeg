@@ -1,32 +1,10 @@
-// @ts-expect-error This project does not install Node type declarations for test-only imports.
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
 const readText = (url: URL) => readFileSync(url, 'utf8');
 
-/**
- * Tick-confinement contract (render-cost regression guard).
- *
- * The effect-evaluation page must render only on real state changes — never
- * on the condition window's wall clock. The 500ms poll therefore lives in
- * exactly ONE component: the self-contained `ConditionCountdown` leaf, which
- * ticks its own digits and reports expiry upward as a one-shot fact.
- *
- * The repo's vitest environment is plain node (no DOM / component mounting
- * stack), so these contracts pin the shape at the source level instead of
- * counting renders at runtime. Render-path trace per 500ms tick while the
- * window runs:
- *
- *   leaf interval fires → `setRemainingSeconds(next)`
- *   → identical integer seconds bail out of the update (no render at all),
- *     so the leaf renders at ~1Hz, not at the poll cadence;
- *   → nothing above the leaf re-renders: the page holds no tick state, the
- *     timeline/done band/result cards are memoized on stable props.
- *   At 0: the leaf reports `onElapsed` exactly once → the page flips
- *   `isWindowElapsed` (one dispatch-driven render, unlocking the finish gate
- *   and the player's to-zero pause) and the leaf stops polling. The hook
- *   re-renders its consumers only on real dispatches (e.g. event log badge flips).
- */
+// tests/effect/effectConditionTimer.test.ts covers deadlines and cleanup.
+// Keep the clock out of the parent render path, even for silent stimuli.
 
 const pageUrl = new URL('./EffectEvaluation.tsx', import.meta.url);
 const hookUrl = new URL('./useEffectEvaluationFlow.ts', import.meta.url);
@@ -41,6 +19,9 @@ const mountedWizardTreeFiles = [
   './useEffectEvaluationFlow.ts',
   './EffectStepPanels.tsx',
   './EffectConditionCountdown.tsx',
+  './effectConditionTimer.ts',
+  './EffectRestFixation.tsx',
+  './EffectFullscreenVideoRegulation.tsx',
   './EffectRegulationPlayer.tsx',
   './EffectTimeline.tsx',
   './EffectProgressDisclosure.tsx',
@@ -49,21 +30,10 @@ const mountedWizardTreeFiles = [
   './EffectDeviceQuickStart.tsx',
 ] as const;
 
-const TICK_OWNER = './EffectConditionCountdown.tsx';
-
 describe('effect-evaluation tick confinement contract', () => {
-  test('exactly one component of the wizard tree owns a wall-clock interval', () => {
+  test('the wizard tree does not poll the wall clock', () => {
     for (const file of mountedWizardTreeFiles) {
       const source = readText(new URL(file, import.meta.url));
-
-      if (file === TICK_OWNER) {
-        // The countdown leaf: a 500ms poll…
-        expect(source).toContain('window.setInterval');
-        expect(source).toContain('}, 500);');
-        continue;
-      }
-
-      // …nothing else in the mounted tree may poll the wall clock.
       expect(source, `${file} must not own a wall-clock interval`).not.toContain('setInterval');
     }
   });
@@ -99,18 +69,11 @@ describe('effect-evaluation tick confinement contract', () => {
     expect(panelsSource).toContain('windowNoun={windowNoun}');
   });
 
-  test('the countdown leaf polls only while the window runs and cleans up', () => {
+  test('only visible clocks opt into digit updates and the leaf returns the cleanup', () => {
     const source = readText(countdownUrl);
-
-    // The interval is gated: once elapsed (or before start) it must not run…
-    expect(source).toContain('if (hasElapsed) {');
-    expect(source).toContain('return undefined;');
-    // …identical integer seconds bail out of the state update…
-    expect(source).toContain('setRemainingSeconds(next);');
-    // …and the interval is cleaned up on unmount (StrictMode double-mount
-    // safe: the effect owns its own interval id).
-    expect(source).toContain('return () => window.clearInterval(intervalId);');
-    // The expiry report is one-shot per mount.
+    expect(source).toContain('return scheduleConditionTimer(');
+    expect(source).toContain('silent ? undefined : setRemainingSeconds');
+    expect(source).toContain('if (hasReportedElapsedRef.current) return;');
     expect(source).toContain('onElapsedRef.current();');
   });
 });

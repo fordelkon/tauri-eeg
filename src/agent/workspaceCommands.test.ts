@@ -1,11 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { getPreparationCommands } from '../pages/home/preparationCommands';
+import {
+  getParadigmProgressCommand,
+  getPreparationCommands,
+} from '../pages/home/preparationCommands';
 import { getEvaluationCommands } from '../pages/home/evaluationCommands';
 import { createEffectEvaluationFlowState } from '../pages/home/effectEvaluationFlow';
 import { deriveEffectPipelineNodes } from '../pages/home/effectPipeline';
 import { matchWorkspaceCommand } from './workspaceCommands';
 
 describe('preparation shortcuts', () => {
+  it('does not announce trial zero or completion while the run is still opening or closing', () => {
+    const status = { active: true, trialIndex: 0, totalTrials: 5 };
+    expect(getParadigmProgressCommand({ ...status, phase: 'starting' }).run()).toContain('启动');
+    expect(getParadigmProgressCommand({ ...status, phase: 'closing' }).run()).toContain('正在结束');
+    expect(
+      getParadigmProgressCommand({ ...status, phase: 'running', trialIndex: 2 }).run(),
+    ).toContain('2 / 5');
+  });
   const setup = (step: number, blockers: string[] = []) => {
     const goToStep = vi.fn();
     const enter = vi.fn(() => '已进入效果评价。');

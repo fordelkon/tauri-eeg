@@ -1,6 +1,6 @@
 import { canUseRehearsalTools } from '../../experiment/buildMode';
-import type { CreateRunInput, EmitEventInput } from '../../experiment/api';
-import type { ExperimentPreferences } from '../../experiment/settings';
+import type { EffectExecutionDependencies } from './effectExecutionDependencies';
+export type { EffectExecutionDependencies } from './effectExecutionDependencies';
 import { requirePreparedRecording } from '../../experiment/recordingPath';
 import type { DeqAnswers } from '../../mentalScale/instruments/deq';
 import type { ScalePhase } from '../../mentalScale/scaleRecordsApi';
@@ -21,11 +21,7 @@ type Draft = Pick<
   'subjectId' | 'emotion' | 'method' | 'condition' | 'durationMinutes'
 >;
 
-/**
- * §7.1: an onset payload in the event details overrides the default source so
- * the log records whether the start mark came from the presented frame or the
- * annotated `playing` fallback.
- */
+/** Keep observed frames and playing fallbacks distinguishable in the event log. */
 function onsetSourceFromDetails(details: unknown): string | null {
   const onset = (details as { onset?: VideoOnsetInfo } | undefined)?.onset;
   return onset && typeof onset === 'object' ? videoOnsetEventSource(onset) : null;
@@ -38,29 +34,12 @@ type Snapshot = {
   isWindowElapsed: boolean;
 };
 
-export type EffectExecutionDependencies = {
-  createRun(input: CreateRunInput): Promise<{ runId: string }>;
-  emitEvent(input: EmitEventInput): Promise<unknown>;
-  finishRun(runId: string, status: 'completed' | 'aborted'): Promise<unknown>;
-  saveScale(
-    state: EffectEvaluationFlowState,
-    phase: ScalePhase,
-    answers: DeqAnswers,
-  ): Promise<{ id: string }>;
-  preferences(): ExperimentPreferences;
-  consumeRecordingConfirmation(): void;
-  userId(): string | null;
-  paradigmActive(): boolean;
-  subjectSelected(subjectId: string): void;
-  wallNow(): number;
-  monotonicNow(): number;
-};
-
 export class EffectEvaluationExecution {
   private snapshot: Snapshot;
   private listeners = new Set<() => void>();
   private events = new Map<string, Promise<void>>();
   private eventTail: Promise<void> = Promise.resolve();
+  private playbackFailure: Promise<void> | null = null;
   private operation: { name: string; result: Promise<boolean> } | null = null;
   private abortPromise: Promise<unknown> | null = null;
   private recoveryPending: boolean;
@@ -94,6 +73,7 @@ export class EffectEvaluationExecution {
 
   bindPlayback = () => {
     const generation = this.generation;
+    const phase = this.snapshot.state.step;
     return {
       inductionOnset: (mediaId: string, onset?: VideoOnsetInfo) =>
         generation === this.generation ? this.inductionOnset(mediaId, onset) : Promise.resolve(),
@@ -104,7 +84,9 @@ export class EffectEvaluationExecution {
       beginRegulation: (mediaId?: string, details?: unknown) =>
         generation === this.generation ? this.beginRegulation(mediaId, details) : Promise.resolve(),
       playbackError: () =>
-        generation === this.generation ? this.playbackError() : Promise.resolve(),
+        generation === this.generation && phase === this.snapshot.state.step
+          ? this.playbackError()
+          : Promise.resolve(),
       conditionElapsed: () =>
         generation === this.generation ? this.conditionElapsed() : Promise.resolve(),
     };
@@ -120,7 +102,12 @@ export class EffectEvaluationExecution {
   }
 
   private allowed(step: EffectFlowStep) {
-    return !this.disposed && this.snapshot.state.step === step && !this.snapshot.state.interrupted;
+    return (
+      !this.disposed &&
+      !this.playbackFailure &&
+      this.snapshot.state.step === step &&
+      !this.snapshot.state.interrupted
+    );
   }
 
   private abort() {
@@ -272,8 +259,18 @@ export class EffectEvaluationExecution {
             { mediaId: pool.entry.videoId, path: pool.entry.absolutePath, phase: 'induction' },
           ],
         });
-        if (preferences.mode === 'formal') this.dependencies.consumeRecordingConfirmation();
         this.changeState({ runId: run.runId, runMode: preferences.mode, eventLogStatus: 'active' });
+        // A storage failure must not leave a backend run without an owner.
+        if (preferences.mode === 'formal') {
+          try {
+            this.dependencies.consumeRecordingConfirmation();
+          } catch {
+            await this.fail(
+              new Error('录制确认状态未能更新。请检查存储并为下一次运行准备新的 BDF。'),
+            );
+            return false;
+          }
+        }
         if (this.disposed) this.changeState({ interrupted: true, eventLogStatus: 'interrupted' });
         if (this.snapshot.state.interrupted) {
           await this.abort().catch(() => {});
@@ -319,6 +316,10 @@ export class EffectEvaluationExecution {
 
   private leaveInduction(skipped: boolean): Promise<boolean> {
     if (!this.canPlayInduction()) return Promise.resolve(false);
+    const { runId, emotion } = this.snapshot.state;
+    if (!this.events.has(`${runId}:induction:${emotion}_video_start`)) {
+      return this.playbackError().then(() => false);
+    }
     return this.perform('complete-induction', async () => {
       try {
         if (skipped)
@@ -336,11 +337,12 @@ export class EffectEvaluationExecution {
   }
 
   playbackError = (): Promise<void> => {
-    if (![1, 3].includes(this.snapshot.state.step) || this.snapshot.state.interrupted)
-      return Promise.resolve();
-    return this.event('playback_error', 'playback_error')
+    if (this.playbackFailure) return this.playbackFailure;
+    if (!this.canPlayInduction() && !this.allowed(3)) return Promise.resolve();
+    this.playbackFailure = this.event('playback_error', 'playback_error')
       .then(() => this.fail(new Error('素材播放失败，本次实验已中断。')))
       .catch(() => {});
+    return this.playbackFailure;
   };
 
   completeScaleMeasurement = (phase: ScalePhase, answers: DeqAnswers): Promise<boolean> => {
@@ -440,13 +442,16 @@ export class EffectEvaluationExecution {
       return Promise.resolve(false);
     if (!this.allowed(3) || this.snapshot.state.regulationStartedAtMs === null)
       return Promise.resolve(false);
-    if (!skipped && this.regulationFinishMode().mode !== 'finish') return Promise.resolve(false);
+    const elapsed = this.regulationFinishMode().mode === 'finish';
+    if (!skipped && !elapsed) return Promise.resolve(false);
+    // A rehearsal confirmation can remain open until the clock expires.
+    const endedEarly = skipped && !elapsed;
     return this.perform('leave-regulation', async () => {
       try {
-        if (skipped) await this.event('trial_skip', 'condition_skip');
+        if (endedEarly) await this.event('trial_skip', 'condition_skip');
         await this.conditionEnd();
         await this.event('post_scale_start', 'post_scale');
-        this.changeState({ regulationSkipped: skipped, step: 4 });
+        this.changeState({ regulationSkipped: endedEarly, step: 4 });
         return true;
       } catch {
         return false;
@@ -456,6 +461,7 @@ export class EffectEvaluationExecution {
 
   resetFlow = (): Promise<boolean> =>
     this.perform('reset', async () => {
+      await this.playbackFailure;
       const current = this.snapshot.state;
       try {
         if (current.runId && current.step < 5) {
@@ -469,6 +475,7 @@ export class EffectEvaluationExecution {
         return false;
       }
       this.events.clear();
+      this.playbackFailure = null;
       this.eventTail = Promise.resolve();
       this.abortPromise = null;
       this.generation += 1;

@@ -1,6 +1,7 @@
 import * as buildMode from '../../src/experiment/buildMode';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { EmitEventInput } from '../../src/experiment/api';
+import { recordingPlanKey } from '../../src/experiment/recordingPath';
 import type { ScalePhase } from '../../src/mentalScale/scaleRecordsApi';
 import { deqItems, type DeqAnswers } from '../../src/mentalScale/instruments/deq';
 import { createEffectEvaluationFlowState, type EffectEvaluationFlowState } from '../../src/pages/home/effectEvaluationFlow';
@@ -36,6 +37,33 @@ function fixture(patch: Partial<EffectEvaluationFlowState> = {}) {
 
 describe('effect evaluation execution', () => {
   afterEach(() => vi.restoreAllMocks());
+
+  test('closes a formal run if the one-use BDF confirmation cannot be cleared', async () => {
+    const { dependencies } = fixture();
+    dependencies.consumeRecordingConfirmation.mockImplementation(() => { throw new Error('storage'); });
+    const execution = new EffectEvaluationExecution(
+      { ...createEffectEvaluationFlowState(), subjectId: 'A', step: 1, runMode: 'formal' },
+      { ...dependencies, preferences: () => ({
+        mode: 'formal', externalRecordingConfirmed: true, expectedRecordingName: 'test.bdf',
+        recordingPlanKey: recordingPlanKey({userId:'user',subjectId:'A',kind:'effect_evaluation',condition:'natural_recovery'}),
+      }) },
+    );
+    expect(await execution.beginInduction(readyPool)).toBe(false);
+    expect(dependencies.finishRun).toHaveBeenCalledExactlyOnceWith('run','aborted');
+    expect(dependencies.emitEvent).not.toHaveBeenCalled();
+    expect(execution.getSnapshot().state.interrupted).toBe(true);
+  });
+
+  test('a late error from the induction player cannot interrupt the recovery phase', async () => {
+    const { execution, markers } = fixture({ step: 1, runId: 'run', preInductionRecordId: 't0' });
+    const induction = execution.bindPlayback();
+    await induction.inductionOnset('clip');
+    await induction.completeInduction();
+    await execution.completeScaleMeasurement('baseline', answers);
+    await induction.playbackError();
+    expect(markers.map(m => m.eventName)).not.toContain('playback_error');
+    expect(execution.getSnapshot().state).toMatchObject({ step: 3, interrupted: false });
+  });
 
   test('release ignores induction and condition skips even if stale state says rehearsal', async () => {
     vi.spyOn(buildMode, 'canUseRehearsalTools').mockReturnValue(false);
@@ -101,6 +129,8 @@ describe('effect evaluation execution', () => {
 
   test('duplicate end callbacks share pending acknowledgments before advancing', async () => {
     const { execution, dependencies, markers } = fixture({ step: 1, runId: 'run', preInductionRecordId: 't0', eventLogStatus: 'active' });
+    await execution.inductionOnset('clip');
+    markers.length = 0;
     const pending = deferred();
     dependencies.emitEvent.mockImplementationOnce(async input => { markers.push(input); await pending.promise; });
     const first = execution.completeInduction();
@@ -258,6 +288,8 @@ describe('effect evaluation execution', () => {
 
   test('unmounting during the final phase marker does not advance the aborted run', async () => {
     const { execution, dependencies, markers } = fixture({ step: 1, runId: 'run', preInductionRecordId: 't0' });
+    await execution.inductionOnset('clip');
+    markers.length = 0;
     const pending = deferred();
     dependencies.emitEvent.mockImplementation(async input => {
       markers.push(input);
@@ -270,6 +302,39 @@ describe('effect evaluation execution', () => {
     expect(await completion).toBe(false);
     expect(execution.getSnapshot().state).toMatchObject({ step: 1, interrupted: true });
     expect(dependencies.finishRun).toHaveBeenCalledExactlyOnceWith('run', 'aborted');
+  });
+
+  test('an end without an onset aborts without fabricating a video end or scale', async () => {
+    const { execution, markers, dependencies } = fixture({ step: 1, runId: 'run', preInductionRecordId: 't0' });
+    expect(await execution.completeInduction()).toBe(false);
+    await execution.inductionOnset('clip');
+    expect(markers.map(m => m.eventName)).toEqual(['playback_error']);
+    expect(dependencies.finishRun).toHaveBeenCalledExactlyOnceWith('run', 'aborted');
+  });
+
+  test('a pending playback error locks advancement and sends one failure before abort', async () => {
+    const { execution, markers, dependencies } = fixture({ step: 1, runId: 'run', preInductionRecordId: 't0' });
+    await execution.inductionOnset('clip');
+    const pending = deferred();
+    dependencies.emitEvent.mockImplementationOnce(async input => { markers.push(input); await pending.promise; });
+    const failed = execution.playbackError();
+    expect(execution.playbackError()).toBe(failed);
+    expect(await execution.completeInduction()).toBe(false);
+    expect(dependencies.finishRun).not.toHaveBeenCalled();
+    pending.resolve();
+    await failed;
+    expect(markers.map(m => m.eventName)).toEqual(['anxiety_video_start', 'playback_error']);
+    expect(dependencies.finishRun).toHaveBeenCalledExactlyOnceWith('run', 'aborted');
+  });
+
+  test('a skip confirmed at the deadline keeps a completed condition', async () => {
+    const { execution, markers, advance } = fixture({ step: 3, runId: 'run' });
+    await execution.beginRegulation();
+    advance(60_000);
+    await execution.conditionElapsed();
+    expect(await execution.skipRemainingRegulation()).toBe(true);
+    expect(execution.getSnapshot().state.regulationSkipped).toBe(false);
+    expect(markers.map(m=>m.eventName)).toEqual(['natural_recovery_start', 'natural_recovery_end', 'post_scale_start']);
   });
 
   test('a delayed player callback from a reset run cannot send markers or complete the next run', async () => {

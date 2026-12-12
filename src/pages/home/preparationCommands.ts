@@ -1,4 +1,5 @@
 import type { WorkspaceCommand } from '../../agent/workspaceCommands';
+import type { ParadigmSessionStatus } from '../../paradigm/paradigmSessionStatus';
 import { getPreparationInstructions, steps } from './experimentPreparationSteps';
 
 type PreparationCommandsOptions = {
@@ -10,6 +11,22 @@ type PreparationCommandsOptions = {
   busy: boolean;
   formal: boolean;
 };
+
+export function getParadigmProgressCommand(status: ParadigmSessionStatus): WorkspaceCommand {
+  return {
+    label: '查看范式进度',
+    guidance: true,
+    aliases: ['下一步', '继续', '开始实验'],
+    run: () => {
+      if (status.phase === 'closing') return '正在结束本次实验，请等待运行状态更新。';
+      if (status.phase === 'error') return '本次实验出现异常，请查看范式页面的提示。';
+      if (status.phase === 'finished') return '本次范式已完成，可在页面查看结果。';
+      if (!status.active) return '请在范式页面核对素材和运行模式，按页面提示继续。';
+      if (!status.trialIndex) return '正在启动范式，请等待第一个试次。';
+      return `当前为第 ${status.trialIndex} / ${status.totalTrials} 个试次，请跟随范式页面提示。`;
+    },
+  };
+}
 
 export function getPreparationCommands({
   step,

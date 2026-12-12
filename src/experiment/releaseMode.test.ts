@@ -49,6 +49,7 @@ describe('formal acquisition build', () => {
   it('requires a tested trigger and recording even if the caller requests rehearsal', async () => {
     const { getPreparationReadiness } = await import('./preparation');
     const result = getPreparationReadiness({
+      subjectId: 'sub-001',
       mode: 'rehearsal',
       desktop: true,
       libraryValidated: true,
@@ -59,5 +60,10 @@ describe('formal acquisition build', () => {
     });
     expect(result.canEnter).toBe(false);
     expect(result.blockers).toHaveLength(3);
+    expect(result.steps).toMatchObject({
+      connection: 'pending',
+      recording: 'pending',
+      review: 'pending',
+    });
   });
 });

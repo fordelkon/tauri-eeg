@@ -1,4 +1,3 @@
-// @ts-expect-error This project does not install Node type declarations for test-only imports.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
@@ -62,18 +61,6 @@ const intervalAllowlist = [
     // 250 ms thinking-elapsed ticker; runs only while the planner streams and
     // re-renders only the ThinkingTimer leaf, never the panel.
     path: 'src/agent/ExperimentAgentPanel.tsx',
-  },
-  {
-    // 100 ms countdown probe; stored value only moves once per second
-    // (coalesceCountdownTickMs) so the fullscreen stage re-renders at ~1 Hz,
-    // and the interval lives only for phases with a fixed duration.
-    path: 'src/paradigm/TrialStageRenderer.tsx',
-  },
-  {
-    // 500 ms condition-window poll; gated off before start/after expiry and
-    // leaf-confined by effectTickConfinement.test.ts. Do not touch without
-    // reading that contract first.
-    path: 'src/pages/home/EffectConditionCountdown.tsx',
   },
   {
     // 500 ms generation-elapsed counter; the panel is mounted only while a

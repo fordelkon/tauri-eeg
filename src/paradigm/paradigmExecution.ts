@@ -25,6 +25,7 @@ export type TrialCallbackToken = Pick<
   'phase' | 'trialPhase' | 'currentTrialIndex'
 >;
 export type ParadigmExecutionSnapshot = {
+  closing: boolean;
   state: ParadigmSessionState;
   operation: Operation;
   blockGate: number;
@@ -44,6 +45,7 @@ export class ParadigmExecution {
   private pending: Promise<void> = Promise.resolve();
   private termination: Promise<void> | null = null;
   private snapshot: ParadigmExecutionSnapshot = {
+    closing: false,
     state: initialParadigmSessionState,
     operation: 'idle',
     blockGate: -1,
@@ -93,7 +95,10 @@ export class ParadigmExecution {
     this.reconcile();
   };
 
-  exitSession = () => this.transition({ type: 'end_session' });
+  exitSession = () => {
+    if (!this.snapshot.closing && this.snapshot.state.phase !== 'running')
+      this.transition({ type: 'end_session' });
+  };
 
   setBlockGate = (blockGate: number) => {
     this.publish({ blockGate });
@@ -113,14 +118,14 @@ export class ParadigmExecution {
 
   private execute(operation: Exclude<Operation, 'idle'>, task: () => Promise<void>) {
     if (this.stopped || this.snapshot.operation !== 'idle') return this.pending;
-    this.publish({ operation });
+    this.publish({ operation, closing: operation === 'complete' });
     this.pending = task()
       .catch((error: unknown) => {
         if (operation === 'complete') this.publish({ summaryError: toLibraryErrorMessage(error) });
         this.fail(error);
       })
       .finally(() => {
-        this.publish({ operation: 'idle' });
+        this.publish({ operation: 'idle', closing: this.termination !== null });
         this.reconcile();
       });
     return this.pending;
@@ -135,20 +140,32 @@ export class ParadigmExecution {
   private terminate(message: string, reason: string, finishReason?: string) {
     if (this.termination) return this.termination;
     this.stopped = true;
-    this.experiment.stop();
+    const markers = this.experiment.stop();
+    this.publish({ closing: true });
     this.transition({ type: 'session_failed', message });
-    const pending = this.pending;
-    this.termination = pending.then(async () => {
-      try {
-        await this.experiment.interrupt(reason);
-      } finally {
-        await finishRun(this.request.runId, 'aborted', finishReason);
-      }
-    });
+    this.termination = Promise.all([this.pending, markers])
+      .then(async () => {
+        try {
+          await this.experiment.interrupt(reason);
+        } finally {
+          await finishRun(this.request.runId, 'aborted', finishReason);
+        }
+      })
+      .catch((error: unknown) => {
+        this.transition({
+          type: 'command_failed',
+          message: `${message}。关闭实验失败：${toLibraryErrorMessage(error)}`,
+        });
+        throw error;
+      })
+      .finally(() => this.publish({ closing: false }));
     return this.termination;
   }
 
-  abort = () => this.terminate('实验已中止', '操作者提前结束');
+  abort = () =>
+    this.snapshot.state.phase === 'finished'
+      ? this.pending
+      : this.terminate('实验已中止', '操作者提前结束');
 
   private reconcile() {
     if (this.stopped || this.snapshot.operation !== 'idle') return;
@@ -203,6 +220,7 @@ export class ParadigmExecution {
       !this.current(token) ||
       this.snapshot.operation !== 'idle' ||
       token.trialPhase !== 'video' ||
+      this.videoErrorMarked ||
       this.videoStarted
     )
       return;
@@ -221,6 +239,8 @@ export class ParadigmExecution {
       !this.current(token) ||
       this.snapshot.operation !== 'idle' ||
       token.trialPhase !== 'video' ||
+      !this.videoStarted ||
+      this.videoErrorMarked ||
       this.videoEndMarked
     )
       return;
@@ -234,7 +254,14 @@ export class ParadigmExecution {
     // Defense in depth against duplicate callers: `playback_error` is a
     // research-data event, so it must be recorded at most once per video
     // phase (VideoStage already reports one-shot).
-    if (!this.current(token) || this.snapshot.operation !== 'idle' || this.videoErrorMarked) return;
+    if (
+      !this.current(token) ||
+      this.snapshot.operation !== 'idle' ||
+      token.trialPhase !== 'video' ||
+      this.videoEndMarked ||
+      this.videoErrorMarked
+    )
+      return;
     this.videoErrorMarked = true;
     return this.mark('playback_error', 'video_error');
   }
@@ -254,6 +281,12 @@ export class ParadigmExecution {
 
   countdownComplete(token: TrialCallbackToken) {
     if (!this.current(token) || this.snapshot.operation !== 'idle') return;
+    if (
+      token.trialPhase !== 'baseline' &&
+      token.trialPhase !== 'hint' &&
+      token.trialPhase !== 'postRest'
+    )
+      return;
     if (token.trialPhase === 'postRest') {
       return this.execute('end', async () => {
         await this.experiment.end();

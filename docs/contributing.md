@@ -6,9 +6,9 @@
 
 | 改动 | 在哪里验证 |
 |---|---|
-| 前端 | 在仓库根运行 `pnpm test`、`pnpm lint`、`pnpm build`。最后一项检查类型并构建前端资源。 |
+| 前端 | 在仓库根运行 `pnpm test`、`pnpm lint`、`pnpm build`。Lint 覆盖前端、测试和工具脚本。构建先运行 `pnpm typecheck`，也可单独用它检查应用、跨模块测试和 Vite 配置。 |
 | 桌面与硬件接口 | 在仓库根运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib`；再按[实验验收](verification.md)区分模拟、桌面与采集证据。 |
-| Python 服务 | 按[服务说明](../music-service/README.md)准备 Python 环境，在 `music-service/` 运行 `python -m unittest discover -s tests`。 |
+| Python 服务 | 按[服务说明](../music-service/README.md)准备 `music-service/.venv`，在 `music-service/` 运行 `python -m unittest discover -s tests`。安装静态检查工具后，可从仓库根运行 `basedpyright` 和 `ruff check music-service`。升级音频或图编排依赖时同步核对 `music-service/typings/` 中的接口子集。 |
 | 浏览器交互 | 启动本地 UI，在可解析 `playwright` 且安装 Edge 的环境运行 `node tests/rehearsal-assistant-smoke.cjs`。默认地址为 `http://localhost:1420`，可用 `ASSISTANT_AUDIT_URL` 指定。 |
 | 发行 | `pnpm tauri build` 生成桌面发行件；仅验证可执行文件可用 `pnpm tauri build --no-bundle`。从实际产物复验受影响流程后再发布。 |
 

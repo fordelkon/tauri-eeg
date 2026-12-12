@@ -1,46 +1,62 @@
-import { describe, expect, it } from 'vitest';
-import { BASELINE_REST_MS, coalesceCountdownTickMs } from './paradigmTimeline';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { scheduleTrialCountdown } from './paradigmTimeline';
 
-describe('coalesceCountdownTickMs', () => {
-  it('returns the stored value while the whole-second ceiling is unchanged', () => {
-    const stored = 5000;
-    expect(coalesceCountdownTickMs(stored, 4900)).toBe(stored);
-    expect(coalesceCountdownTickMs(stored, 4001)).toBe(stored);
-    // A later reading inside the same whole-second ceiling stays put.
-    expect(coalesceCountdownTickMs(2600, 2900)).toBe(2600);
+describe('fixed trial stages', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it('adopts the measured value exactly when the ceiling advances', () => {
-    expect(coalesceCountdownTickMs(5000, 3999)).toBe(3999);
-    expect(coalesceCountdownTickMs(3900, 2875)).toBe(2875);
-    // Fractional milliseconds ride on the same ceiling.
-    expect(coalesceCountdownTickMs(4500.4, 3499.9)).toBe(3499.9);
-    expect(coalesceCountdownTickMs(3499.9, 2345)).toBe(2345);
+  it('uses four scheduled callbacks across both rests and the visible hint', () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const display = vi.fn();
+    const complete = vi.fn();
+    scheduleTrialCountdown('baseline', display, complete);
+    vi.advanceTimersByTime(4999);
+    expect(display).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+    scheduleTrialCountdown('hint', display, complete);
+    vi.advanceTimersByTime(1000);
+    expect(display.mock.calls).toEqual([[1]]);
+    vi.advanceTimersByTime(1000);
+    expect(complete).toHaveBeenCalledTimes(2);
+    scheduleTrialCountdown('video', display, complete);
+    expect(vi.getTimerCount()).toBe(0);
+    scheduleTrialCountdown('postRest', display, complete);
+    vi.advanceTimersByTime(5000);
+    expect(complete).toHaveBeenCalledTimes(3);
+    expect(display.mock.calls).toEqual([[1]]);
+    expect(timers).toHaveBeenCalledTimes(4);
   });
 
-  it('keeps the displayed ceiling glued to wall-clock truth across a whole countdown', () => {
-    // Simulate the renderer's tick loop (completion is handled outside the
-    // helper when the measurement reaches zero). Every accepted update must
-    // leave the stored value in the same whole-second cell as the true
-    // remaining time — i.e. the rendered number never drifts from the
-    // unthrottled pipeline's, it just updates less often.
-    const durationMs = BASELINE_REST_MS;
-    const tickMs = 100;
-    let stored = durationMs;
-    let updates = 0;
+  it('rechecks early wakes and compensates late ones against the same monotonic deadline', () => {
+    const display = vi.fn();
+    const complete = vi.fn();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    scheduleTrialCountdown('hint', display, complete);
+    clock.mockReturnValue(1200);
+    vi.advanceTimersByTime(1000);
+    expect(display.mock.calls).toEqual([[1]]);
+    clock.mockReturnValue(2099.5);
+    vi.advanceTimersByTime(900);
+    expect(complete).not.toHaveBeenCalled();
+    clock.mockReturnValue(2100.5);
+    vi.advanceTimersByTime(1);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(display.mock.calls).toEqual([[1]]);
+  });
 
-    for (let elapsedMs = tickMs; elapsedMs < durationMs; elapsedMs += tickMs) {
-      const measured = durationMs - elapsedMs;
-      const next = coalesceCountdownTickMs(stored, measured);
-      if (next !== stored) {
-        updates += 1;
-        stored = next;
-      }
-      expect(Math.ceil(stored / 1000)).toBe(Math.ceil(measured / 1000));
-    }
-
-    // A 5 s countdown displays 5 -> 4 -> 3 -> 2 -> 1: four ceiling changes,
-    // not one re-render per 100 ms tick.
-    expect(updates).toBe(4);
+  it('cancels the next update on phase exit, including after a partial countdown', () => {
+    const complete = vi.fn();
+    const cancel = scheduleTrialCountdown('hint', vi.fn(), complete);
+    vi.advanceTimersByTime(1000);
+    cancel();
+    vi.runAllTimers();
+    expect(complete).not.toHaveBeenCalled();
   });
 });

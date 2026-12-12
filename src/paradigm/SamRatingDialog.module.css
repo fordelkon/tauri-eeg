@@ -1,0 +1,43 @@
+.sheet[role='dialog'] {
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
+}
+
+.sheet header p {
+  margin: 0;
+}
+
+.sheet fieldset {
+  min-width: 0;
+}
+
+.shortcut {
+  display: inline-block;
+  margin-inline-start: 1em;
+  font-size: var(--text-xs);
+}
+
+.sheet .footer {
+  flex-wrap: wrap;
+}
+
+.footer > button {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 600px), (max-height: 640px) {
+  .sheet[role='dialog'] {
+    max-height: calc(100dvh - 24px);
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .sheet fieldset {
+    padding: 6px;
+  }
+
+  .shortcut {
+    display: block;
+    margin-inline-start: 0;
+  }
+}

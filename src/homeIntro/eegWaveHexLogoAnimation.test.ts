@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error This project does not install Node type declarations for test-only imports.
 import { readFileSync } from 'node:fs';
 import { eegWaveHexLogoAnimation } from './eegWaveHexLogoAnimation';
 

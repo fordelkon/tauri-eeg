@@ -1,0 +1,62 @@
+.panel {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.panelSection {
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid var(--line-cool-soft);
+  border-radius: var(--radius-card);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 20px);
+}
+
+.planHeader {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  gap: 4px 14px;
+}
+
+.panel .panelSection label {
+  min-width: 0;
+}
+
+.panelSection input:read-only {
+  background: var(--surface-2);
+}
+
+.panelSection summary {
+  cursor: pointer;
+}
+
+.panelSection code {
+  font-size: var(--text-xs);
+}
+
+.start {
+  margin-inline-start: auto;
+}
+
+.queueSize {
+  color: var(--success);
+  margin-inline-start: 12px;
+}
+
+.summaryScroll {
+  overflow-x: auto;
+}
+
+.runIdentity {
+  color: rgba(23, 32, 38, 0.72);
+  font-size: var(--text-sm);
+  margin: 0;
+}

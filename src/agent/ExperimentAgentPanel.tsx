@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { memo, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { isImeKey } from '../ui/imeKey';
 import { preloadMusicServiceForUser } from '../music/musicServicePreload';
 import type { AgentTimelineEntry } from './agentContext';
 import { agentActions } from './agentActions';
@@ -286,7 +287,7 @@ const ExperimentAgentPanelView = memo(function ExperimentAgentPanelView({
           }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey) return;
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (isImeKey(event.nativeEvent)) return;
             event.preventDefault();
             if (performance.now() - lastCompositionEnd.current < 500) return;
             submit(input);

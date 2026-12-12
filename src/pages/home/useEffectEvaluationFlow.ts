@@ -68,19 +68,15 @@ export function useEffectEvaluationFlow() {
   );
   const snapshot = useSyncExternalStore(execution.subscribe, execution.getSnapshot);
   const { state } = snapshot;
-  // state.runId is an intentional rebuild key: the playback binding must be
-  // re-created per experiment run even though the callback body reads nothing
-  // from it directly.
+  // Bind errors to the run and phase that mounted the media element.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const playback = useMemo(() => execution.bindPlayback(), [execution, state.runId]);
-  const { inductionStatus, isInductionPoolLoading } = useEffectInductionPool(
-    state.emotion,
-    state.step,
+  const playback = useMemo(() => execution.bindPlayback(), [execution, state.runId, state.step]);
+  const materials = useEffectInductionPool(state, currentUser?.id);
+  const preflight = useEffectRegulationPool(
+    state.condition === 'regulation' ? state.method : null,
+    materials,
   );
-  const { isRegulationPoolLoading, regulationPoolStatus } = useEffectRegulationPool(
-    state.condition === 'regulation' && state.method === 'video',
-    state.step,
-  );
+  const { inductionStatus, isInductionPoolLoading } = preflight;
   const resultReports = useEffectResultReports(state, currentUser?.id ?? null);
 
   useEffect(() => {
@@ -92,8 +88,9 @@ export function useEffectEvaluationFlow() {
   }, [execution]);
 
   const beginInduction = useCallback(
-    () => execution.beginInduction(inductionStatus),
-    [execution, inductionStatus],
+    () =>
+      isInductionPoolLoading ? Promise.resolve(false) : execution.beginInduction(inductionStatus),
+    [execution, inductionStatus, isInductionPoolLoading],
   );
   const resetFlow = useCallback(async () => {
     if (await execution.resetFlow()) {
@@ -109,10 +106,7 @@ export function useEffectEvaluationFlow() {
     ...snapshot,
     beginInduction,
     resetFlow,
-    inductionStatus,
-    isInductionPoolLoading,
-    isRegulationPoolLoading,
-    regulationPoolStatus,
+    ...preflight,
     isResumedRun: storedInitialState !== null && storedInitialState.runId !== null,
     ...playback,
     completeScaleMeasurement: execution.completeScaleMeasurement,

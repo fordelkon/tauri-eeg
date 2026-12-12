@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Literal, TypedDict
+from collections.abc import Callable
+from typing import Literal, TypedDict
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -12,12 +13,6 @@ AGENT_PLANNER_CAPABILITIES = [
     "lm_music_generation_prompt",
     "lm_planner_streaming",
 ]
-
-try:
-    from langgraph.graph import END, StateGraph
-except Exception:  # pragma: no cover - exercised only when dependency is absent locally
-    END = "__end__"
-    StateGraph = None  # type: ignore[assignment]
 
 
 class VideoSummary(BaseModel):
@@ -102,7 +97,7 @@ class LmVideoPlannerOutput(BaseModel):
 
     @field_validator("thinking", mode="before")
     @classmethod
-    def normalize_thinking(cls, value: Any) -> list[str]:
+    def normalize_thinking(cls, value: object) -> object:
         if isinstance(value, str):
             return [value]
         if value is None:
@@ -120,7 +115,7 @@ class LmMusicPlannerOutput(BaseModel):
 
     @field_validator("thinking", mode="before")
     @classmethod
-    def normalize_thinking(cls, value: Any) -> list[str]:
+    def normalize_thinking(cls, value: object) -> object:
         if isinstance(value, str):
             return [value]
         if value is None:
@@ -196,7 +191,7 @@ def _select_video_for_request(request: AgentPlannerRequest) -> VideoSummary:
 
 
 def _format_video_catalog(request: AgentPlannerRequest) -> str:
-    lines = []
+    lines: list[str] = []
     for video in request.availableResources.videos:
         lines.append(f"- {video.id}: {video.title}; tags={', '.join(video.tags)}")
     return "\n".join(lines)
@@ -437,12 +432,14 @@ def _plan_by_phase(
 
 
 def build_agent_graph():
-    if StateGraph is None:
+    try:
+        from langgraph.graph import END, StateGraph
+    except ImportError:  # Use the direct planner if LangGraph is unavailable.
         return None
     graph = StateGraph(PlannerState)
-    graph.add_node("plan_by_phase", _plan_by_phase)
-    graph.set_entry_point("plan_by_phase")
-    graph.add_edge("plan_by_phase", END)
+    _ = graph.add_node("plan_by_phase", _plan_by_phase)
+    _ = graph.set_entry_point("plan_by_phase")
+    _ = graph.add_edge("plan_by_phase", END)
     return graph.compile()
 
 
@@ -470,5 +467,5 @@ def plan_agent_action(
     return response
 
 
-def plan_agent_action_from_payload(payload: dict[str, Any]) -> AgentPlannerResponse:
+def plan_agent_action_from_payload(payload: dict[str, object]) -> AgentPlannerResponse:
     return plan_agent_action(AgentPlannerRequest.model_validate(payload))

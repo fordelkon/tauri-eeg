@@ -13,12 +13,14 @@ export class ParadigmExperiment {
   private trialId: string | null = null;
   private records: TrialRecord[] = [];
   private events = new Map<string, Promise<void>>();
+  private eventTail = Promise.resolve();
   private stopped = false;
 
   constructor(readonly runId: string) {}
 
   stop() {
     this.stopped = true;
+    return this.eventTail.catch(() => {});
   }
 
   async event(eventName: string, source = 'paradigm_phase', details?: unknown) {
@@ -34,7 +36,8 @@ export class ParadigmExperiment {
             : eventName;
     const existing = this.events.get(key);
     if (existing) return existing;
-    const pending = emitEvent({
+    // Stamp the observation now, before waiting for earlier serial writes.
+    const input = {
       runId: this.runId,
       eventId: key,
       phaseInstanceId: `${this.trialId ?? this.runId}:${phase}`,
@@ -44,7 +47,12 @@ export class ParadigmExperiment {
       source,
       details,
       frontendMonotonicMs: performance.now(),
-    }).then(() => {});
+    };
+    // A failed write invalidates all successors, including a queued hint.
+    const pending = this.eventTail.then(async () => {
+      if (!this.stopped) await emitEvent(input);
+    });
+    this.eventTail = pending;
     this.events.set(key, pending);
     return pending;
   }

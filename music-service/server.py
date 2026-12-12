@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import torch
@@ -21,19 +24,35 @@ from agent_planner import (
     plan_agent_action,
 )
 
+if TYPE_CHECKING:
+    from stable_audio_3 import StableAudioModel
+
 MODEL_VERSION = "stable-audio-3-small-music"
 NEGATIVE_PROMPT = "vocals, singing, speech, lyrics"
+logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Tauri EEG Music Generation Service")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    # Planner endpoints stay available while the audio model is loading.
+    task = asyncio.create_task(load_model_in_background())
+    try:
+        yield
+    finally:
+        _ = task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Tauri EEG Music Generation Service", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
-model: Any | None = None
+model: StableAudioModel | None = None
 model_error: str | None = None
-model_load_task: asyncio.Task[None] | None = None
 # The UI and the agent panel can both trigger /generate; serialize model access
 # so concurrent requests queue up instead of contending for the GPU.
 generate_lock = asyncio.Lock()
@@ -81,28 +100,25 @@ def safe_output_path(output_dir: str, job_id: str) -> Path:
     return output_path
 
 
-def load_model() -> Any:
+def load_model() -> StableAudioModel:
     try:
-        from stable_audio_3 import StableAudioModel  # type: ignore
-    except Exception as exc:
+        from stable_audio_3 import StableAudioModel
+    except ImportError as exc:
         raise RuntimeError(
             "Stable Audio 3 is not installed. Run `uv sync` in music-service after accepting "
-            "the stabilityai/stable-audio-3-small-music Hugging Face model terms."
+            + "the stabilityai/stable-audio-3-small-music Hugging Face model terms."
         ) from exc
 
     try:
-        loaded_model = StableAudioModel.from_pretrained("small-music")
-        if hasattr(loaded_model, "to"):
-            return loaded_model.to(device)
-        return loaded_model
+        return StableAudioModel.from_pretrained("small-music", device=device)
     except Exception as exc:
         raise RuntimeError(
             "Failed to load stabilityai/stable-audio-3-small-music. Confirm Hugging Face access "
-            "and local model cache/authentication."
+            + "and local model cache/authentication."
         ) from exc
 
 
-def save_wav(output_path: Path, audio: Any, sample_rate: int) -> None:
+def save_wav(output_path: Path, audio: torch.Tensor, sample_rate: int) -> None:
     try:
         import torchaudio
 
@@ -123,17 +139,18 @@ def save_wav(output_path: Path, audio: Any, sample_rate: int) -> None:
 
 
 async def generate_wav(request: GenerateRequest, output_path: Path) -> None:
-    if model is None:
+    active_model = model
+    if active_model is None:
         raise RuntimeError(model_error or "Stable Audio 3 Small Music is not loaded.")
 
     def run_generation() -> None:
         with torch.inference_mode():
-            result = model.generate(
+            result = active_model.generate(
                 prompt=request.prompt,
                 duration=request.duration,
             )
 
-        sample_rate = int(getattr(model, "sample_rate", 44100))
+        sample_rate = int(getattr(active_model, "sample_rate", 44100))
         save_wav(output_path, result, sample_rate)
 
     async with generate_lock:
@@ -150,18 +167,12 @@ async def load_model_in_background() -> None:
     except Exception as exc:
         model = None
         model_error = str(exc)
-        print(model_error)
-
-
-@app.on_event("startup")
-async def startup_load_model() -> None:
-    global model_load_task
-
-    model_load_task = asyncio.create_task(load_model_in_background())
+        logger.error("Music model startup failed: %s", model_error)
+        logger.debug("Model startup traceback", exc_info=True)
 
 
 @app.get("/health")
-async def health_check() -> dict[str, Any]:
+async def health_check() -> dict[str, object]:
     if model is None:
         raise HTTPException(status_code=503, detail=model_error or "Model is not loaded.")
 
@@ -176,7 +187,7 @@ async def health_check() -> dict[str, Any]:
 
 
 @app.get("/agent/health")
-async def agent_health_check() -> dict[str, Any]:
+async def agent_health_check() -> dict[str, object]:
     return {
         "status": "ready",
         "plannerVersion": AGENT_PLANNER_VERSION,
@@ -200,6 +211,7 @@ async def generate_music(request: GenerateRequest) -> JobResponse:
             output_path=str(output_path),
         )
     except Exception as exc:
+        logger.debug("Music generation failed", exc_info=True)
         return JobResponse(
             job_id=request.job_id,
             status="failed",
@@ -215,7 +227,7 @@ async def plan_agent(request: AgentPlannerRequest) -> AgentPlannerResponse:
     return await asyncio.to_thread(plan_agent_action, request)
 
 
-def _format_sse(event: str, data: dict[str, Any]) -> str:
+def _format_sse(event: str, data: dict[str, object]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
@@ -223,16 +235,18 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
 async def stream_agent_plan(request: AgentPlannerRequest) -> StreamingResponse:
     async def events():
         loop = asyncio.get_running_loop()
-        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+        queue: asyncio.Queue[tuple[str, dict[str, object]] | None] = asyncio.Queue()
 
         def on_thinking_delta(delta: str) -> None:
-            loop.call_soon_threadsafe(queue.put_nowait, ("thinking_delta", {"delta": delta}))
+            event: tuple[str, dict[str, object]] = ("thinking_delta", {"delta": delta})
+            _ = loop.call_soon_threadsafe(queue.put_nowait, event)
 
         async def run_planner() -> None:
             try:
                 response = await asyncio.to_thread(plan_agent_action, request, on_thinking_delta)
                 await queue.put(("response", response.model_dump(by_alias=True)))
             except Exception as exc:
+                logger.debug("Streaming planner failed", exc_info=True)
                 await queue.put(("error", {"error": str(exc)}))
             finally:
                 await queue.put(None)

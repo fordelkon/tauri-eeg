@@ -17,7 +17,7 @@ const run = {
   startedAt: '2026-11-13T14:25:15Z',
   endedAt: '2026-11-13T14:28:34Z',
   protocolVersion: 'deq_zh_state_12_v1',
-  eventMappingVersion: '1',
+  eventMappingVersion: 'biosemi_events_v1',
   externalRecordingConfirmedAt: null,
   expectedRecordingName: 'C:/preview/sub-001/eeg_recordings/sub-001_task-effect_run-01_eeg.bdf',
   bdfFiles: [],
@@ -36,22 +36,53 @@ async function main() {
         JSON.stringify({ id: record.userId, username: record.subjectId }),
       );
       window.archiveActions = [];
+      window.archiveReads = 0;
+      window.archiveFiles = null;
       window.__TAURI_INTERNALS__ = {
         invoke: async (command, args) => {
           switch (command) {
-            case 'experiment_list':
-              return [record];
+            case 'experiment_list': {
+              window.archiveReads++;
+              if (args.userId !== record.userId) throw new Error('账号不符');
+              if (window.failRefresh) throw new Error('读取实验记录失败');
+              const history = Array.from({ length: 60 }, (_, index) => ({
+                ...record,
+                runId: 'previous-' + index,
+                subjectId: 'earlier-' + index,
+                expectedRecordingName: 'C:/preview/earlier-' + index + '.bdf',
+                bdfFiles: [],
+              }));
+              return [record, ...history];
+            }
             case 'experiment_associate_bdf':
               window.archiveActions.push({ command, args });
+              if (window.holdAssociation) {
+                await new Promise((resolve) => (window.releaseAssociation = resolve));
+              }
               record.bdfFiles = args.bdfFiles;
               return record;
             case 'plugin:dialog|open':
-              return args.options.directory ? 'C:/preview/export' : null;
+              return args.options.directory ? 'C:/preview/export' : window.archiveFiles;
             case 'experiment_export':
               window.archiveActions.push({ command, args });
-              return { path: 'C:/preview/export/experiment.json' };
+              return {
+                path: 'C:/preview/export/experiment-archive',
+                bdfAudit: window.archiveAudit,
+              };
             case 'trigger_status':
               return { connected: false, portName: null, activeRunId: null };
+            case 'compute_regulation_effect':
+              return {
+                subjectId: record.subjectId,
+                emotionChanges: ['anxiety', 'sadness', 'fear'].map((dimension) => ({
+                  dimension,
+                  preInduction: 2,
+                  baseline: 3,
+                  post: 2,
+                  inductionChange: 1,
+                  conditionChange: -1,
+                })),
+              };
             default:
               return [];
           }
@@ -66,6 +97,7 @@ async function main() {
     );
     const header = page.locator('summary').filter({ hasText: '导出日志' }).first();
     await header.focus();
+    assert.equal(await page.evaluate(() => window.archiveReads), 0);
     await page.keyboard.press('Enter');
     const row = page
       .locator('summary')
@@ -75,6 +107,20 @@ async function main() {
       const header = document.querySelector('details[open] time')?.closest('summary');
       return header && header.getBoundingClientRect().bottom <= innerHeight;
     });
+    const records = page.getByRole('region', { name: '实验记录' });
+    assert.equal(await page.evaluate(() => window.archiveReads), 1);
+    const search = records.getByRole('searchbox');
+    assert.equal(await records.locator('time').count(), 20);
+    assert.equal(await records.locator('[aria-label="BDF 归档"]').count(), 0);
+    await records.getByRole('button', { name: '显示更多记录' }).click();
+    assert.equal(await records.locator('time').count(), 40);
+    await search.fill(' PREVIOUS-59 ');
+    await records.getByText('earlier-59', { exact: true }).waitFor();
+    await search.fill('missing');
+    await records.getByText('未找到匹配的实验记录。').waitFor();
+    await search.fill('SUB-001');
+    await row.waitFor();
+    assert.equal(await records.locator('time').count(), 1);
     assert.match(await row.innerText(), /BDF 待关联/);
     assert(
       !(await row.innerText()).includes(run.runId),
@@ -92,11 +138,20 @@ async function main() {
       });
       assert(fits, 'Archive overflows at ' + width + 'px');
     }
+    await page.evaluate(() => (window.holdAssociation = true));
     await page.getByRole('button', { name: '核验并关联本次 BDF' }).click();
+    await page.waitForFunction(() => !!window.releaseAssociation);
+    for (const name of ['刷新记录', '导出实验日志', '删除记录']) {
+      assert(await records.getByRole('button', { name }).isDisabled(), name);
+    }
+    await page.evaluate(() => {
+      window.holdAssociation = false;
+      window.releaseAssociation();
+    });
     await page.getByRole('button', { name: '重新选择 BDF 文件' }).waitFor();
     assert.match(await row.innerText(), /BDF 已关联/);
     await page.getByRole('button', { name: '导出实验日志' }).click();
-    await page.getByText('C:/preview/export/experiment.json', { exact: false }).waitFor();
+    await page.getByText('C:/preview/export/experiment-archive', { exact: false }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.archiveActions), [
       {
         command: 'experiment_associate_bdf',
@@ -104,7 +159,99 @@ async function main() {
       },
       { command: 'experiment_export', args: { runId: run.runId, path: 'C:/preview/export' } },
     ]);
-    console.log('Verified record disclosure, responsive layout, BDF association and log export.');
+    const paths = [
+      'C:/preview/sub-001/' + 'long_'.repeat(30) + 'part1.bdf',
+      'C:/preview/sub-001/part2.bdf',
+    ];
+    await page.evaluate((value) => (window.archiveFiles = value), [...paths].reverse());
+    const replace = records.getByRole('button', { name: '重新选择 BDF 文件' });
+    await replace.click();
+    const review = page.getByRole('dialog');
+    await review.waitFor();
+    for (const path of paths) await review.getByText(path, { exact: true }).waitFor();
+    assert(await review.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    await review.getByRole('button', { name: '取消' }).click();
+    await review.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.archiveActions.length), 2);
+    await replace.click();
+    await review.getByRole('button', { name: '上移第 2 卷' }).click();
+    assert.deepEqual(await review.locator('li code').allTextContents(), paths);
+    await review.getByRole('button', { name: '确认替换关联' }).click();
+    await records.getByText('part2.bdf', { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.archiveActions.at(-1).args), {
+      runId: run.runId,
+      userId,
+      bdfFiles: paths,
+    });
+    for (const matched of [true, false]) {
+      const audit = {
+        matched,
+        expected: 10,
+        observed: matched ? 10 : 9,
+        message: matched ? '全部标记一致' : '第 6 个标记不一致',
+      };
+      await page.evaluate((result) => (window.archiveAudit = result), audit);
+      await records.getByRole('button', { name: '导出实验日志' }).click();
+      const report = records
+        .getByRole(matched ? 'status' : 'alert')
+        .filter({ hasText: audit.message });
+      await report.waitFor();
+      assert.match(await report.innerText(), new RegExp('实际 ' + audit.observed + '.*预期 10'));
+      await records.getByText('C:/preview/export/experiment-archive', { exact: false }).waitFor();
+    }
+    await page.evaluate(() => (window.failRefresh = true));
+    await records.getByRole('button', { name: '刷新记录' }).click();
+    await records.getByRole('alert').filter({ hasText: '读取实验记录失败' }).waitFor();
+    assert.match(await row.innerText(), /BDF 已关联/);
+    await page.evaluate((record) => {
+      sessionStorage.setItem(
+        'effectEvaluation.flowState.v1',
+        JSON.stringify({
+          version: 7,
+          step: 5,
+          subjectId: record.subjectId,
+          runId: record.runId,
+          runMode: 'formal',
+          emotion: record.emotion,
+          condition: record.condition,
+          method: 'music',
+          durationMinutes: 1,
+          preInductionRecordId: 'deq-0',
+          baselineRecordId: 'deq-1',
+          postRecordId: 'deq-2',
+          regulationStartedAtMs: null,
+          regulationStartedAtMonotonicMs: null,
+          regulationSkipped: false,
+          eventLogStatus: 'saved',
+          interrupted: false,
+        }),
+      );
+    }, run);
+    await page.goto(new URL('/effect-evaluation', page.url()).href);
+    const directExport = page.getByRole('button', { name: '导出实验日志' });
+    const link = page.getByRole('button', { name: '核验并关联本次 BDF' });
+    await link.waitFor();
+    assert.equal(await page.evaluate(() => window.archiveReads), 1);
+    assert.equal(await directExport.count(), 0);
+    await link.click();
+    await page.evaluate(() => {
+      window.archiveAudit = {
+        matched: true,
+        expected: 10,
+        observed: 10,
+        message: '与本次记录一致',
+      };
+    });
+    await directExport.click();
+    await page.getByRole('status').filter({ hasText: '与本次记录一致' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '删除记录' }).count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.archiveActions.map((a) => a.args.runId)), [
+      run.runId,
+      run.runId,
+    ]);
+    console.log(
+      'Verified deferred archive reads, search, BDF review, locks and exports from history and results.',
+    );
   } finally {
     await browser.close();
   }

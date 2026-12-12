@@ -75,26 +75,18 @@
   }
 }
 
-.panelSection {
-  background: rgba(255, 255, 255, 0.68);
-  border: 1px solid var(--line-cool-soft);
-  border-radius: 8px;
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-}
-
 .sectionTitle {
   color: #172026;
-  font-size: var(--text-sm);
+  font-size: var(--text-lg);
   font-weight: 600;
   margin: 0;
 }
 
 .sectionHint {
   color: rgba(23, 32, 38, 0.72);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
+  line-height: 1.55;
   margin: 0;
 }
 
@@ -164,6 +156,7 @@
   font-weight: 500;
   gap: 10px;
   letter-spacing: 0.05em;
+  margin: 4px 0 0;
 }
 
 .subSectionRow::before,
@@ -177,7 +170,7 @@
 .fieldGrid {
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .fieldLabel {
@@ -227,6 +220,7 @@
   align-items: center;
   display: flex;
   flex-wrap: wrap;
+  font-size: var(--text-sm);
   gap: 10px;
 }
 
@@ -303,8 +297,10 @@
 }
 
 /* Class not collected by the selected session kind. */
-.classChip.isUnused {
-  opacity: 0.45;
+.classChip.isUnused:not(.isShort) {
+  background: transparent;
+  border-color: var(--line-cool);
+  color: rgba(23, 32, 38, 0.72);
 }
 
 .problemList {
@@ -359,7 +355,8 @@
   cursor: not-allowed;
 }
 
-.secondaryButton {
+.secondaryButton,
+.panel .secondaryButton {
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line-cool-strong);
   border-radius: var(--button-radius);
@@ -378,7 +375,8 @@
     transform var(--dur-fast) var(--ease-out);
 }
 
-.secondaryButton:hover:not(:disabled) {
+.secondaryButton:hover:not(:disabled),
+.panel .secondaryButton:hover:not(:disabled) {
   background: #fff;
   border-color: rgba(23, 32, 38, 0.34);
 }
@@ -394,7 +392,7 @@
 
 /* Compact secondary button for the readiness row (must follow .secondaryButton). */
 
-.miniButton {
+.panel .miniButton {
   border-radius: var(--button-radius-sm);
   font-size: var(--text-sm);
   min-height: var(--button-height-sm);
@@ -481,7 +479,8 @@
 
 /* Trial stage: fullscreen black presentation, subject-facing (E-Prime style). */
 
-.stageHost {
+.stageHost,
+.stimulusHost {
   background: #000;
   color: #f5f0eb;
   display: grid;
@@ -493,7 +492,6 @@
 }
 
 .stimulusHost {
-  composes: stageHost;
   cursor: none;
 }
 
@@ -823,6 +821,7 @@
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
+  white-space: nowrap;
   width: 100%;
 }
 
@@ -875,8 +874,9 @@
 .videoListSummary {
   color: rgba(23, 32, 38, 0.72);
   cursor: pointer;
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.9;
   min-height: 28px;
   transition: color var(--dur-fast) var(--ease-out);
 }
@@ -895,7 +895,7 @@
   align-items: start;
   display: grid;
   gap: 10px;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .videoListGroup {
@@ -904,6 +904,7 @@
   border-radius: 8px;
   display: grid;
   gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
   /* Cap + internal scroll: with a real library the class column used to
      grow hundreds of rows tall and stretched the whole setup panel — the
      operator lost the queue controls below to endless page scrolling. Each
@@ -939,7 +940,7 @@
   font-weight: 500;
 }
 
-.videoListRow {
+.videoListGroup .videoListRow {
   align-items: center;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line-cool);
@@ -959,7 +960,8 @@
     transform var(--dur-fast) var(--ease-out);
 }
 
-.videoListRow:hover {
+.videoListGroup .videoListRow:hover:enabled {
+  background: var(--surface);
   border-color: rgba(23, 32, 38, 0.34);
 }
 
@@ -1107,12 +1109,12 @@
     animation: none;
   }
 
-  .videoListRow,
+  .videoListGroup .videoListRow,
   .videoListSummary {
     transition: none;
   }
 
-  .videoListRow:active {
+  .videoListGroup .videoListRow:active:enabled {
     transform: none;
   }
 }

@@ -89,13 +89,16 @@ export default function ScaleAnchorGroup({
   const options = buildAnchorOptions({ layout, minValue, maxValue, anchorLabels });
   const isBipolar = layout === 'bipolar';
 
-  // Arrow-key navigation (audit 3): every anchor is a tabbable button, which
-  // makes a 9-point bipolar row nine Tab stops. Arrows/Home/End move focus
-  // AND select — the radiogroup convention — so a keyboard participant can
-  // sweep a row without the mouse. Purely additive: click paths are unchanged
-  // for every consumer (scale dialogs + paradigm SAM rows).
+  // A bipolar row is one Tab stop. Arrows/Home/End still reach every score.
   const handleGroupKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (options.length === 0) {
+    if (
+      options.length === 0 ||
+      !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) ||
+      event.nativeEvent.isComposing ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey
+    ) {
       return;
     }
 
@@ -146,6 +149,7 @@ export default function ScaleAnchorGroup({
         key={option.value}
         type="button"
         autoFocus={autoFocusFirst && index === 0 ? true : undefined}
+        tabIndex={isBipolar ? (option.value === (value ?? minValue) ? 0 : -1) : undefined}
         className={`${styles.anchorButton} ${isBipolar ? styles.bipolarButton : ''} ${isSelected ? styles.anchorSelected : ''}`}
         aria-pressed={isSelected}
         aria-label={aria}

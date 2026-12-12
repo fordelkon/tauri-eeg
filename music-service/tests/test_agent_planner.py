@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-import unittest
 import sys
+import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,14 +14,23 @@ from agent_planner import (
     AGENT_PLANNER_VERSION,
     AgentPlannerRequest,
     LmMusicPlannerOutput,
+    LmPlannerOutput,
     LmVideoPlannerOutput,
     plan_agent_action,
 )
+from lm_studio_client import LmStudioResult
 from server import agent_health_check
 
 
-def base_request(**overrides):
-    data = {
+def unavailable_planner():
+    return patch(
+        "agent_planner.complete_json_with_lm_studio",
+        return_value=LmStudioResult[LmPlannerOutput](available=False),
+    )
+
+
+def base_request(**overrides: object) -> AgentPlannerRequest:
+    data: dict[str, object] = {
         "phase": "music_regulation",
         "currentRoute": "/music-regulation",
         "userInput": "generate relaxing music",
@@ -62,10 +72,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertEqual(response["capabilities"], AGENT_PLANNER_CAPABILITIES)
 
     def test_recommends_music_without_questionnaire(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner():
             response = plan_agent_action(base_request())
 
         self.assertEqual(response.action, "recommend_music")
@@ -77,10 +84,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertTrue(any("当前阶段" in step for step in response.thinking))
 
     def test_music_recommendation_varies_by_recent_history(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner():
             first_plan = plan_agent_action(base_request())
             second_plan = plan_agent_action(base_request(
                 personalizedContext={
@@ -97,10 +101,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertNotEqual(first_plan.params["details"], second_plan.params["details"])
 
     def test_music_prompt_uses_lm_studio_planner(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner() as complete_json:
             response = plan_agent_action(base_request(
                 userInput="generate regulation music from my tags",
                 personalizedContext={
@@ -113,26 +114,29 @@ class AgentPlannerTests(unittest.TestCase):
 
         self.assertEqual(response.action, "recommend_music")
         complete_json.assert_called_once()
-        user_message = complete_json.call_args.args[0][1]["content"]
+        outgoing = cast(list[dict[str, object]], complete_json.call_args.args[0])
+        user_message = outgoing[1]["content"]
+        if not isinstance(user_message, str):
+            self.fail("Expected a text message")
         self.assertIn("piano", user_message)
         self.assertIn("soft-rain", user_message)
-        self.assertIn("piano", response.params["prompt"])
+        prompt = response.params["prompt"]
+        if not isinstance(prompt, str):
+            self.fail("Expected a text prompt")
+        self.assertIn("piano", prompt)
 
     def test_music_planner_uses_lm_studio_generated_tags_when_valid(self) -> None:
-        class LmResult:
-            available = True
+        music = LmMusicPlannerOutput(
+            style="ambient piano",
+            details="soft rain texture, slow breathing pulse",
+            duration=42,
+            prompt="ambient piano, soft rain texture, slow breathing pulse, no vocals",
+            reason="Piano and rain match the user's existing tags while keeping stimulation low.",
+            thinking=["Read user tags.", "Composed a low-stimulation music prompt."],
+        )
+        result = LmStudioResult(available=True, value=music)
 
-            class Value:
-                style = "ambient piano"
-                details = "soft rain texture, slow breathing pulse"
-                duration = 42
-                prompt = "ambient piano, soft rain texture, slow breathing pulse, no vocals"
-                reason = "Piano and rain match the user's existing tags while keeping stimulation low."
-                thinking = ["Read user tags.", "Composed a low-stimulation music prompt."]
-
-            value = Value()
-
-        with patch("agent_planner.complete_json_with_lm_studio", return_value=LmResult()):
+        with patch("agent_planner.complete_json_with_lm_studio", return_value=result):
             response = plan_agent_action(base_request(
                 userInput="generate regulation music from my tags",
                 personalizedContext={
@@ -165,10 +169,7 @@ class AgentPlannerTests(unittest.TestCase):
 
 
     def test_recommends_video_from_finite_resources(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner():
             response = plan_agent_action(base_request(
                 phase="video_regulation",
                 currentRoute="/video-regulation",
@@ -180,10 +181,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertTrue(response.requiresConfirmation)
 
     def test_play_relaxing_video_prompt_uses_video_planner(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner() as complete_json:
             response = plan_agent_action(base_request(
                 phase="video_regulation",
                 currentRoute="/video-regulation",
@@ -196,17 +194,14 @@ class AgentPlannerTests(unittest.TestCase):
         complete_json.assert_called_once()
 
     def test_clicked_video_prompt_calls_lm_studio_and_keeps_video_id(self) -> None:
-        class LmResult:
-            available = True
+        video = LmVideoPlannerOutput(
+            videoId="9_seg016",
+            reason="The clicked coast video is suitable for a soft regulation segment.",
+            thinking=["Detected requested video id.", "Validated it against the catalog."],
+        )
+        result = LmStudioResult(available=True, value=video)
 
-            class Value:
-                videoId = "9_seg016"
-                reason = "The clicked coast video is suitable for a soft regulation segment."
-                thinking = ["Detected requested video id.", "Validated it against the catalog."]
-
-            value = Value()
-
-        with patch("agent_planner.complete_json_with_lm_studio", return_value=LmResult()) as complete_json:
+        with patch("agent_planner.complete_json_with_lm_studio", return_value=result) as complete_json:
             response = plan_agent_action(base_request(
                 phase="video_regulation",
                 currentRoute="/video-regulation",
@@ -220,17 +215,14 @@ class AgentPlannerTests(unittest.TestCase):
         complete_json.assert_called_once()
 
     def test_video_planner_uses_lm_studio_selected_video_when_valid(self) -> None:
-        class LmResult:
-            available = True
+        video = LmVideoPlannerOutput(
+            videoId="14_seg000",
+            reason="The forest clip has the lowest stimulation.",
+            thinking=["Reviewed the request.", "Selected quiet forest material."],
+        )
+        result = LmStudioResult(available=True, value=video)
 
-            class Value:
-                videoId = "14_seg000"
-                reason = "The forest clip has the lowest stimulation."
-                thinking = ["Reviewed the request.", "Selected quiet forest material."]
-
-            value = Value()
-
-        with patch("agent_planner.complete_json_with_lm_studio", return_value=LmResult()):
+        with patch("agent_planner.complete_json_with_lm_studio", return_value=result):
             response = plan_agent_action(base_request(
                 phase="video_regulation",
                 currentRoute="/video-regulation",
@@ -271,10 +263,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertFalse(response.requiresConfirmation)
 
     def test_video_recommendation_avoids_recently_recommended_video(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
-            complete_json.return_value.value = None
-
+        with unavailable_planner():
             response = plan_agent_action(base_request(
                 phase="video_regulation",
                 currentRoute="/video-regulation",
@@ -319,8 +308,7 @@ class AgentPlannerTests(unittest.TestCase):
         self.assertNotIn("EEG", response.reason)
 
     def test_returns_unavailable_when_lm_studio_is_down_for_open_query(self) -> None:
-        with patch("agent_planner.complete_json_with_lm_studio") as complete_json:
-            complete_json.return_value.available = False
+        with unavailable_planner():
             response = plan_agent_action(base_request(userInput="personalized recommendation"))
 
         self.assertEqual(response.status, "unavailable")
@@ -328,4 +316,4 @@ class AgentPlannerTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

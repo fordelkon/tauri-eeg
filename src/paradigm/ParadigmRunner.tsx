@@ -3,7 +3,6 @@ import { useCallback, useEffect } from 'react';
 import { useParticipantFullscreen } from '../pages/home/useParticipantFullscreen';
 import { useTestSkip } from '../pages/home/useTestSkip';
 import { createPortal } from 'react-dom';
-import { defaultParadigmSessionStatus, setParadigmSessionStatus } from './paradigmSessionStatus';
 import { useConfirmDialog } from '../ui/useConfirmDialog';
 import SamRatingDialog from './SamRatingDialog';
 import TrialStageRenderer, {
@@ -11,14 +10,13 @@ import TrialStageRenderer, {
   type TrialStageNotice,
   type TrialStagePhase,
 } from './TrialStageRenderer';
-import type { StartedParadigmRequest } from './ParadigmSetupPanel';
+import type { ParadigmRun } from './paradigmRunLifecycle';
 import { PARADIGM_TRIALS_PER_CLASS } from './types';
 import ParadigmFinishedScreen from './ParadigmFinishedScreen';
 import { useIndependentParadigmRun } from './useIndependentParadigmRun';
 import styles from './ParadigmSession.module.css';
 
-type Props = {
-  request: StartedParadigmRequest;
+type Props = ParadigmRun & {
   onExitToSetup: () => void;
 };
 
@@ -32,15 +30,15 @@ const STAGE_PHASES: readonly string[] = ['baseline', 'hint', 'video', 'postRest'
  * fullscreen stage portals, and the finished screen, and owns the early-exit
  * confirmations.
  */
-export default function ParadigmRunner({ request, onExitToSetup }: Props) {
+export default function ParadigmRunner({ request, execution, onExitToSetup }: Props) {
   const dryRun = DEVELOPMENT_BUILD && request.dryRun;
-  /** Regulation sessions run the closed-loop trial flow (dry-run only for now). */
 
   // Promise-based MUI confirm replaces the native window.confirm calls that
   // blocked the runner's render loop and clashed with the app's dialog system.
   const { confirm, confirmDialogElement } = useConfirmDialog();
   const {
     abortRun,
+    closing,
     exitSession,
     handleCountdownComplete,
     handleSelfReportSubmit,
@@ -60,6 +58,7 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
     summaryError,
   } = useIndependentParadigmRun({
     request,
+    execution,
     confirm,
   });
 
@@ -71,43 +70,6 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
       : null;
   // Local const so the null narrowing below survives into the click handler.
   const pendingBlockStart = progress.pendingBlockStart;
-
-  // --- Global lock store -------------------------------------------------
-
-  const isSessionActive = state.phase === 'running';
-
-  useEffect(() => {
-    setParadigmSessionStatus({
-      active: isSessionActive,
-      phase: state.phase,
-      trialIndex: state.currentTrialIndex + 1,
-      totalTrials: state.queue.length,
-    });
-  }, [isSessionActive, state.phase, state.currentTrialIndex, state.queue.length]);
-
-  useEffect(
-    () => () => {
-      setParadigmSessionStatus(defaultParadigmSessionStatus);
-    },
-    [],
-  );
-
-  // Guard against a dirty refresh / accidental close while the session runs.
-  useEffect(() => {
-    if (state.phase !== 'running') {
-      return undefined;
-    }
-
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      // Chrome/WebView2 requires returnValue to be set.
-      event.returnValue = '';
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [state.phase]);
 
   const presenting = stagePhase !== null;
   const cleanStage = presenting && stagePhase !== 'hint';
@@ -130,10 +92,16 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
       }))
     )
       return;
-    await abortRun();
+    if (execution.getSnapshot().state.phase !== 'running') return;
+    try {
+      await abortRun();
+    } catch {
+      // The execution snapshot exposes the failed close to the operator.
+      return;
+    }
     exitSession();
     onExitToSetup();
-  }, [confirm, exitSession, abortRun, onExitToSetup]);
+  }, [confirm, execution, exitSession, abortRun, onExitToSetup]);
 
   useEffect(() => {
     if (!presenting || confirmDialogElement) return;
@@ -160,6 +128,8 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
         summary={summary}
         summaryError={summaryError}
         sessionId={state.sessionId}
+        subjectId={request.subjectId}
+        sessionKind={request.sessionKind}
         onReturnToSetup={handleReturnToSetup}
       />
     );
@@ -183,18 +153,24 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
           <span>被试 {request.subjectId}</span>
           <span>运行 {request.sessionRunId}</span>
         </div>
-        <button type="button" className={styles.dangerButton} onClick={handleEarlyEnd}>
-          提前结束 Session
-        </button>
+        {state.phase === 'running' && (
+          <button type="button" className={styles.dangerButton} onClick={handleEarlyEnd}>
+            提前结束 Session
+          </button>
+        )}
       </header>
 
       {state.errorMessage ? (
-        <div className={styles.errorBanner}>
+        <div role="alert" className={styles.errorBanner}>
           <span>{state.errorMessage}</span>
         </div>
       ) : null}
 
-      {state.phase === 'error' ? (
+      {state.phase === 'error' && closing ? (
+        <p role="status" className={styles.sectionHint}>
+          正在关闭实验，请稍候…
+        </p>
+      ) : state.phase === 'error' ? (
         <div className={styles.actionRow}>
           <button type="button" className={styles.primaryButton} onClick={handleReturnToSetup}>
             返回设置
@@ -266,7 +242,7 @@ export default function ParadigmRunner({ request, onExitToSetup }: Props) {
 
       {state.phase === 'running' && state.trialPhase === 'selfReport' ? (
         <SamRatingDialog
-            rehearsal={dryRun}
+          rehearsal={dryRun}
           videoNumber={progress.currentVideoNumber}
           videosInBlock={PARADIGM_TRIALS_PER_CLASS}
           onSubmit={handleSelfReportSubmit}

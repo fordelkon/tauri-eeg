@@ -1,8 +1,14 @@
-use super::{
-    store,
-    types::{Event, EventInput, Run},
-};
-use rusqlite::Connection;
+use super::types::{EventInput, Run};
+use rusqlite::{params, Connection};
+
+// The UNIQUE(run_id,phase_id,event) index resolves a boundary without
+// deserializing all earlier trials on the time-critical trigger worker.
+fn phase_started(conn: &Connection, input: &EventInput, name: &str) -> Result<bool, String> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM experiment_events WHERE run_id=?1 AND phase_id=?2 AND event=?3)",
+        params![input.run_id,input.phase_instance_id,name], |r| r.get(0)
+    ).map_err(|e|e.to_string())
+}
 
 pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), String> {
     let name = input.event.as_str();
@@ -85,19 +91,18 @@ pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), 
             return Err("Run has no regulation condition.".into());
         }
     }
-    let previous: Vec<Event> = store::all(
-        conn,
-        "SELECT data FROM experiment_events WHERE run_id=?1 ORDER BY sequence",
-        Some(&run.run_id),
-    )?;
     if run.input.kind == "effect_evaluation" {
-        let has = |event: &str| previous.iter().any(|e| e.input.event == event);
-        if name.starts_with("pre_induction_scale_")
-            && (has(name)
-                || previous
-                    .iter()
-                    .any(|e| e.input.event.ends_with("video_start")))
-        {
+        let mut stmt = conn
+            .prepare("SELECT event FROM experiment_events WHERE run_id=?1")
+            .map_err(|e| e.to_string())?;
+        let previous = stmt
+            .query_map([&run.run_id], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        let has = |event: &str| previous.iter().any(|e| e == event);
+        let presented = previous.iter().any(|e| e.ends_with("video_start"));
+        if name.starts_with("pre_induction_scale_") && (has(name) || presented) {
             return Err("Pre-induction rating is only available once before the induction.".into());
         }
         if name.ends_with("video_start") && !has("pre_induction_scale_submit") {
@@ -114,12 +119,7 @@ pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), 
                 return Err("该时点的作答尚未保存。".into());
             }
         }
-        if name.ends_with("video_start")
-            && (has("induction_video_end")
-                || previous
-                    .iter()
-                    .any(|e| e.input.event.ends_with("video_start")))
-        {
+        if name.ends_with("video_start") && (has("induction_video_end") || presented) {
             return Err("Induction was already presented or closed.".into());
         }
         let required = match name {
@@ -143,6 +143,9 @@ pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), 
         {
             return Err("Post measurement requires the condition end.".into());
         }
+        if name == "run_end" && !has("post_scale_submit") {
+            return Err("Complete post-measurement before finishing the experiment.".into());
+        }
     }
     let required = match name {
         "pre_induction_scale_submit" => Some("pre_induction_scale_start"),
@@ -156,33 +159,19 @@ pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), 
         _ => None,
     };
     if let Some(required) = required {
-        if !previous.iter().any(|e| {
-            e.input.event == required && e.input.phase_instance_id == input.phase_instance_id
-        }) {
+        if !phase_started(conn, input, required)? {
             return Err("End or submit has no matching phase start.".into());
         }
     }
-    if name == "induction_video_end"
-        && !previous.iter().any(|e| {
-            [
-                "depression_video_start",
-                "anxiety_video_start",
-                "fear_video_start",
-                "calm_video_start",
-            ]
-            .contains(&e.input.event.as_str())
-                && e.input.phase_instance_id == input.phase_instance_id
-        })
-    {
-        return Err("Induction end has no matching onset.".into());
-    }
-    if run.input.kind == "effect_evaluation"
-        && name == "run_end"
-        && !previous
-            .iter()
-            .any(|e| e.input.event == "post_scale_submit")
-    {
-        return Err("Complete post-measurement before finishing the experiment.".into());
+    if name == "induction_video_end" {
+        let started:bool=conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM experiment_events WHERE run_id=?1 AND phase_id=?2
+             AND event IN ('depression_video_start','anxiety_video_start','fear_video_start','calm_video_start'))",
+            params![input.run_id,input.phase_instance_id], |r|r.get(0)
+        ).map_err(|e|e.to_string())?;
+        if !started {
+            return Err("Induction end has no matching onset.".into());
+        }
     }
     Ok(())
 }

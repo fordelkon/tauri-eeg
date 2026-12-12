@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Callable, Generic, TypeVar
+from collections.abc import Callable, Iterable
+from contextlib import AbstractContextManager
+from typing import Generic, Protocol, TypeVar
 
 from pydantic import BaseModel, ValidationError
-
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -22,15 +23,43 @@ class LmStudioResult(BaseModel, Generic[T]):
     error: str | None = None
 
 
-def _extract_json_object(text: str) -> dict[str, Any]:
+class _PostResponse(Protocol):
+    def raise_for_status(self) -> object: ...
+    def json(self) -> object: ...
+
+
+class _StreamResponse(Protocol):
+    def raise_for_status(self) -> object: ...
+    def iter_lines(self) -> Iterable[str | bytes]: ...
+
+
+class _ChatContent(BaseModel):
+    content: str | None = None
+    reasoning_content: str | None = None
+
+
+class _Choice(BaseModel):
+    message: _ChatContent | None = None
+    delta: _ChatContent | None = None
+
+
+class _ChatResponse(BaseModel):
+    choices: list[_Choice]
+
+
+def _parse_reply(text: str, response_model: type[T]) -> T:
     try:
-        return json.loads(text)
-    except json.JSONDecodeError:
+        return response_model.model_validate_json(text)
+    except ValidationError as exc:
+        # A reasoning prefix may precede the JSON. Do not reinterpret a valid
+        # JSON value that failed schema validation, e.g. an array of objects.
+        if exc.errors()[0]["type"] != "json_invalid":
+            raise
         start = text.find("{")
         end = text.rfind("}")
         if start == -1 or end == -1 or end <= start:
             raise
-        return json.loads(text[start : end + 1])
+        return response_model.model_validate_json(text[start : end + 1])
 
 
 def load_lm_studio_settings() -> LmStudioSettings:
@@ -46,8 +75,8 @@ def complete_json_with_lm_studio(
     response_model: type[T],
     *,
     settings: LmStudioSettings | None = None,
-    post: Callable[..., Any] | None = None,
-    stream: Callable[..., Any] | None = None,
+    post: Callable[..., _PostResponse] | None = None,
+    stream: Callable[..., AbstractContextManager[_StreamResponse]] | None = None,
     on_delta: Callable[[str], None] | None = None,
 ) -> LmStudioResult[T]:
     current_settings = settings or load_lm_studio_settings()
@@ -63,9 +92,9 @@ def complete_json_with_lm_studio(
     else:
         post_fn = post
         stream_fn = stream
-        http_error = Exception
+        http_error = None
 
-    body = {
+    body: dict[str, object] = {
         "model": current_settings.model,
         "messages": messages,
         "temperature": 0.2,
@@ -82,25 +111,32 @@ def complete_json_with_lm_studio(
                 on_delta,
             )
 
+        if post_fn is None:
+            return LmStudioResult(available=False, error="No HTTP transport available")
         response = post_fn(
             f"{current_settings.base_url.rstrip('/')}/chat/completions",
             json=body,
             timeout=current_settings.timeout_seconds,
         )
-        response.raise_for_status()
-        payload = response.json()
-        message = payload["choices"][0]["message"]
-        content = message.get("content") or message.get("reasoning_content") or ""
-        parsed = _extract_json_object(content)
-        return LmStudioResult(available=True, value=response_model.model_validate(parsed))
-    except (http_error, KeyError, IndexError, TypeError, json.JSONDecodeError, ValidationError) as exc:
+        _ = response.raise_for_status()
+        message = _ChatResponse.model_validate(response.json()).choices[0].message
+        if message is None:
+            return LmStudioResult(available=False, error="Missing assistant message")
+        content = message.content or message.reasoning_content or ""
+        return LmStudioResult(available=True, value=_parse_reply(content, response_model))
+    except Exception as exc:
+        # Injected transports do not share httpx's error hierarchy.
+        if http_error is not None and not isinstance(
+            exc, (http_error, KeyError, IndexError, TypeError, json.JSONDecodeError, ValidationError)
+        ):
+            raise
         return LmStudioResult(available=False, error=str(exc))
 
 
 def _stream_json_with_lm_studio(
-    stream_fn: Callable[..., Any],
+    stream_fn: Callable[..., AbstractContextManager[_StreamResponse]],
     settings: LmStudioSettings,
-    body: dict[str, Any],
+    body: dict[str, object],
     response_model: type[T],
     on_delta: Callable[[str], None] | None,
 ) -> LmStudioResult[T]:
@@ -114,7 +150,7 @@ def _stream_json_with_lm_studio(
         json=stream_body,
         timeout=settings.timeout_seconds,
     ) as response:
-        response.raise_for_status()
+        _ = response.raise_for_status()
         for raw_line in response.iter_lines():
             line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
             line = line.strip()
@@ -125,10 +161,11 @@ def _stream_json_with_lm_studio(
             if data == "[DONE]":
                 break
 
-            chunk = json.loads(data)
-            delta = chunk["choices"][0].get("delta", {})
-            reasoning_delta = delta.get("reasoning_content") or ""
-            content_delta = delta.get("content") or ""
+            delta = _ChatResponse.model_validate_json(data).choices[0].delta
+            if delta is None:
+                continue
+            reasoning_delta = delta.reasoning_content or ""
+            content_delta = delta.content or ""
             if reasoning_delta:
                 reasoning_parts.append(reasoning_delta)
                 if on_delta is not None:
@@ -137,5 +174,4 @@ def _stream_json_with_lm_studio(
                 content_parts.append(content_delta)
 
     content = "".join(content_parts) or "".join(reasoning_parts)
-    parsed = _extract_json_object(content)
-    return LmStudioResult(available=True, value=response_model.model_validate(parsed))
+    return LmStudioResult(available=True, value=_parse_reply(content, response_model))

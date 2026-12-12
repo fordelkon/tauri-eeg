@@ -1,19 +1,17 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { DEVELOPMENT_BUILD } from '../experiment/buildMode';
 import { describeParadigmQueueProgress } from './paradigmBlockQueue';
-import { ParadigmExecution } from './paradigmExecution';
-import type { StartedParadigmRequest } from './ParadigmSetupPanel';
+import type { ParadigmRun } from './paradigmRunLifecycle';
 import type { VideoOnsetInfo } from '../ui/videoFrameOnset';
 import type { SelfReport } from './types';
 
 export function useIndependentParadigmRun({
   request,
+  execution,
   confirm,
-}: {
-  request: StartedParadigmRequest;
+}: ParadigmRun & {
   confirm: (options: { title: string; description: string }) => Promise<boolean>;
 }) {
-  const execution = useMemo(() => new ParadigmExecution(request), [request]);
   const snapshot = useSyncExternalStore(execution.subscribe, execution.getSnapshot);
   useEffect(() => {
     execution.start();
@@ -25,6 +23,7 @@ export function useIndependentParadigmRun({
   );
 
   return {
+    closing: snapshot.closing,
     exitSession: execution.exitSession,
     state,
     progress,

@@ -1,0 +1,7 @@
+{
+  "include": ["music-service"],
+  "venvPath": "music-service",
+  "venv": ".venv",
+  "stubPath": "music-service/typings",
+  "executionEnvironments": [{ "root": "music-service" }]
+}

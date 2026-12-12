@@ -1,3 +1,6 @@
+mod bdf_audit;
+#[cfg(test)]
+mod bdf_tests;
 mod bdf_verify;
 pub(crate) mod records;
 #[cfg(test)]
@@ -184,58 +187,67 @@ pub async fn experiment_export(
 
     // The export writes several files; keep the blocking IO off the async
     // runtime threads.
-    let write_export = move || -> Result<Value, String> {
-        // A new directory avoids overwriting prior exports or raw BDF data.
-        std::fs::create_dir(&dest).map_err(|e| e.to_string())?;
-        std::fs::write(
-            dest.join("manifest.json"),
-            serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        let fields = [
-            "sequence",
-            "eventId",
-            "runId",
-            "trialId",
-            "phaseInstanceId",
-            "event",
-            "code",
-            "mediaId",
-            "softwareTimeMs",
-            "source",
-            "receivedAt",
-            "backendElapsedMs",
-            "writeStartedAt",
-            "writeFinishedAt",
-            "queueWaitMs",
-            "result",
-            "error",
-        ];
-        let mut tsv = format!("{}\n", fields.join("\t"));
-        for row in data["events"].as_array().ok_or("Invalid event data")? {
-            tsv.push_str(
-                &fields
-                    .iter()
-                    .map(|key| match &row[*key] {
-                        Value::Null => String::new(),
-                        Value::String(v) => v.replace(['\t', '\n', '\r'], " "),
-                        v => v.to_string(),
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\t"),
-            );
-            tsv.push('\n');
-        }
-        std::fs::write(dest.join("events.tsv"), tsv).map_err(|e| e.to_string())?;
-        std::fs::write(
-            dest.join("trials.json"),
-            serde_json::to_vec_pretty(&data["trials"]).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(json!({"path":dest.to_string_lossy()}))
-    };
-
-    tauri::async_runtime::spawn_blocking(write_export)
+    tauri::async_runtime::spawn_blocking(move || write_export(&dest, data))
         .await
         .map_err(|e| e.to_string())?
+}
+
+fn write_export(dest: &std::path::Path, data: Value) -> Result<Value, String> {
+    // A new directory avoids overwriting prior exports or raw BDF data.
+    std::fs::create_dir(dest).map_err(|e| e.to_string())?;
+    std::fs::write(
+        dest.join("manifest.json"),
+        serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let fields = [
+        "sequence",
+        "eventId",
+        "runId",
+        "trialId",
+        "phaseInstanceId",
+        "event",
+        "code",
+        "mediaId",
+        "softwareTimeMs",
+        "source",
+        "receivedAt",
+        "backendElapsedMs",
+        "writeStartedAt",
+        "writeFinishedAt",
+        "queueWaitMs",
+        "result",
+        "error",
+    ];
+    let mut tsv = format!("{}\n", fields.join("\t"));
+    for row in data["events"].as_array().ok_or("Invalid event data")? {
+        tsv.push_str(
+            &fields
+                .iter()
+                .map(|key| match &row[*key] {
+                    Value::Null => String::new(),
+                    Value::String(v) => v.replace(['\t', '\n', '\r'], " "),
+                    v => v.to_string(),
+                })
+                .collect::<Vec<_>>()
+                .join("\t"),
+        );
+        tsv.push('\n');
+    }
+    std::fs::write(dest.join("events.tsv"), tsv).map_err(|e| e.to_string())?;
+    std::fs::write(
+        dest.join("trials.json"),
+        serde_json::to_vec_pretty(&data["trials"]).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let mut result = json!({"path":dest.to_string_lossy()});
+    if let Some(audit) = bdf_audit::export(dest, &data).map_err(|e| {
+        format!(
+            "实验日志已写入 {}，但 BDF 核对附件写入失败。请勿使用不完整的切段表。{e}",
+            dest.display()
+        )
+    })? {
+        result["bdfAudit"] = audit;
+    }
+    Ok(result)
 }

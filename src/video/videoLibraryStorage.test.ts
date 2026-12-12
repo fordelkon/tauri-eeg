@@ -1,4 +1,3 @@
-// @ts-expect-error This project does not install Node type declarations for test-only imports.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {

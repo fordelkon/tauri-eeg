@@ -322,7 +322,9 @@ describe('independent paradigm execution', () => {
     const run = await start();
     run.countdownComplete(token(run));
     run.countdownComplete(token(run));
-    ipc.emitEvent.mockRejectedValueOnce(new Error('port unplugged'));
+    ipc.emitEvent.mockImplementation(async ({ eventName }) => {
+      if (eventName === 'calm_video_start') throw new Error('port unplugged');
+    });
     const stage = token(run);
     await run.videoFirstPlay(stage);
     await run.videoFirstPlay(stage);
@@ -330,5 +332,86 @@ describe('independent paradigm execution', () => {
     expect(events().filter((event) => event === 'calm_video_start')).toHaveLength(1);
     expect(ipc.saveTrial.mock.lastCall?.[1]).toMatchObject({ presentationStatus: 'interrupted', reason: 'port unplugged' });
     expect(run.getSnapshot().state.phase).toBe('error');
+  });
+
+  it('only advances a video on a valid media end and never after a playback error', async () => {
+    const run = await start();
+    run.countdownComplete(token(run));
+    run.countdownComplete(token(run));
+    const stage = token(run);
+    await run.videoError(stage);
+    await run.videoFirstPlay(stage);
+    await run.videoEnded(stage);
+    run.countdownComplete(stage);
+    expect(token(run).trialPhase).toBe('video');
+    expect(events().slice(-1)).toEqual(['playback_error']);
+    await run.skip(stage, async () => true);
+    await idle(run);
+    expect(events().filter(event => event === 'playback_error')).toHaveLength(1);
+    expect(events()).not.toContain('post_rest_start');
+  });
+
+  it('queues hint_start behind baseline_rest_end and drops it if the predecessor fails', async () => {
+    const run = await start();
+    const writing = deferred();
+    ipc.emitEvent.mockImplementation(async ({ eventName }) => {
+      if (eventName === 'baseline_rest_end') {
+        await writing.promise;
+        throw new Error('marker write failed');
+      }
+    });
+    run.countdownComplete(token(run));
+    await vi.waitFor(() => expect(events()).toContain('baseline_rest_end'));
+    expect(events()).not.toContain('hint_start');
+    writing.resolve();
+    await vi.waitFor(() => expect(ipc.finishRun).toHaveBeenCalledTimes(1));
+    expect(events()).not.toContain('hint_start');
+    expect(token(run).phase).toBe('error');
+  });
+
+  it('holds the session lock until an in-flight marker and abort have settled', async () => {
+    const run = await start();
+    const writing = deferred();
+    const closing = deferred();
+    ipc.emitEvent.mockImplementation(async () => writing.promise);
+    ipc.finishRun.mockImplementation(async () => closing.promise);
+    run.countdownComplete(token(run));
+    await vi.waitFor(() => expect(events()).toContain('baseline_rest_end'));
+    const ending = run.abort();
+    run.exitSession();
+    expect(run.getSnapshot()).toMatchObject({ closing: true, state: { phase: 'error' } });
+    await Promise.resolve();
+    expect(ipc.saveTrial).toHaveBeenCalledTimes(1);
+    writing.resolve();
+    await vi.waitFor(() => expect(ipc.finishRun).toHaveBeenCalledTimes(1));
+    expect(events()).not.toContain('hint_start');
+    expect(run.getSnapshot().closing).toBe(true);
+    closing.resolve();
+    await ending;
+    expect(run.getSnapshot().closing).toBe(false);
+  });
+
+  it('does not leave a run or accept a late abort while completion is pending', async () => {
+    const run = await start();
+    const closing = deferred();
+    ipc.finishRun.mockImplementation(async () => closing.promise);
+    run.exitSession();
+    expect(token(run).phase).toBe('running');
+    await run.skipRehearsalTrial(token(run));
+    run.exitSession();
+    void run.abort();
+    expect(run.getSnapshot()).toMatchObject({ closing: true, state: { phase: 'finished' } });
+    closing.resolve();
+    await idle(run);
+    expect(run.getSnapshot()).toMatchObject({ closing: false, summary: { totalTrials: 1 } });
+    expect(ipc.finishRun.mock.calls).toEqual([['run-1', 'completed']]);
+  });
+
+  it('surfaces an abort failure and drops the pending lock', async () => {
+    const run = await start();
+    ipc.finishRun.mockRejectedValueOnce(new Error('unable to close'));
+    await expect(run.abort()).rejects.toThrow('unable to close');
+    expect(run.getSnapshot().closing).toBe(false);
+    expect(token(run).errorMessage).toContain('unable to close');
   });
 });

@@ -26,7 +26,6 @@ describe('active participant video', () => {
         isPlaying: true,
         rehearsal: true,
         isStarting: false,
-        retryCount: 0,
         startError: null,
         interrupted: false,
         onFinished: noop,

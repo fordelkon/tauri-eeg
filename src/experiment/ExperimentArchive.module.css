@@ -25,6 +25,27 @@
 .listHeader h2 {
   color: #625e58;
 }
+.listHeader .search {
+  margin-left: auto;
+  min-width: 0;
+  width: min(100%, 260px);
+  min-height: var(--button-height-sm);
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.count {
+  color: #625e58;
+  font-size: var(--text-xs);
+  margin: 0 0 8px;
+}
+.history > .tool {
+  display: flex;
+  margin: 8px auto;
+}
 .record {
   border-top: 1px solid var(--line-soft);
 }
@@ -145,6 +166,11 @@
   border-radius: var(--radius-control);
   color: var(--ink);
 }
+.resultArchive {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
 .attachment p,
 .markerNote,
 .empty {
@@ -186,6 +212,7 @@
   margin-top: 4px;
 }
 .history .tool,
+.resultArchive .tool,
 .history .remove,
 .attachment .tool,
 .attachment .primary {
@@ -219,6 +246,7 @@
   color: white;
 }
 .history .tool:hover:enabled,
+.resultArchive .tool:hover:enabled,
 .attachment .tool:hover:enabled {
   background: var(--surface-2);
 }
@@ -229,17 +257,20 @@
   background: #984635;
 }
 .history .tool:disabled,
+.resultArchive .tool:disabled,
 .attachment button:disabled,
 .history .remove:disabled {
   cursor: default;
   opacity: var(--disabled-opacity);
 }
 .history :is(summary, .tool, .remove):focus-visible,
+.resultArchive .tool:focus-visible,
 .attachment :is(summary, .tool, .primary):focus-visible {
   outline: 2px solid var(--focus-color);
   outline-offset: 2px;
 }
 .history .error,
+.resultArchive .error,
 .attachment .error {
   color: var(--danger-ink);
   overflow-wrap: anywhere;
@@ -250,7 +281,46 @@
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
 }
+.warning {
+  color: var(--warning-ink);
+}
+.exportSummary {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-control);
+}
+.exportSummary p {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.exportSummary span {
+  display: block;
+}
+.review {
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+.review :is(p, ol) {
+  margin: 0 0 12px;
+}
+.review ol {
+  padding-left: 24px;
+}
+.review li + li {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.review code {
+  font-size: var(--text-sm);
+}
 @container preparation (max-width: 440px) {
+  .listHeader .search {
+    order: 1;
+    width: 100%;
+  }
   .history {
     padding-inline: 10px;
   }

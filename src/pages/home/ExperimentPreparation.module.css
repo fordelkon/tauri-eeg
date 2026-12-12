@@ -91,6 +91,26 @@
   box-shadow: 0 0 0 1px var(--line);
   color: var(--ink);
 }
+.stepState {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  margin-top: 4px;
+  color: #625e58;
+}
+.stepState[data-state='ready'] {
+  color: var(--success);
+}
+.stepState[data-state='pending'] {
+  color: var(--warning-ink);
+}
+.panelHeader h2 {
+  scroll-margin-block: 90px;
+}
+.panelHeader h2:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 3px;
+}
 .railNote {
   padding: 12px 10px;
   font-size: var(--text-xs);
@@ -240,6 +260,18 @@
 .blockers ul {
   margin: 4px 0 0;
   padding-left: 20px;
+}
+.revisit:not(:empty) {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace .revisit button {
+  font-size: var(--text-sm);
+  min-height: var(--button-height-sm);
+  padding-inline: var(--button-padding-inline-sm);
+  background: var(--surface-raised);
 }
 .actions {
   display: flex;

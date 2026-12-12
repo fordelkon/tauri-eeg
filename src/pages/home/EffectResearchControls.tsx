@@ -116,6 +116,13 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
                 自然恢复条件下，参与者在规定时间内静息。
               </p>
             )}
+            <p className={form.noteCallout}>
+              {state.condition === 'regulation' &&
+                (state.method === 'video'
+                  ? '本轮循环播放平静库第一段视频。'
+                  : '本轮选定一首曲目后循环播放。')}
+              比较不同条件时，请将自然恢复和调控时长设为一致。
+            </p>
           </div>
         </div>
       </details>

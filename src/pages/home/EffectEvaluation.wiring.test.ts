@@ -1,4 +1,3 @@
-// @ts-expect-error This project does not install Node type declarations for test-only imports.
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
@@ -53,7 +52,6 @@ describe('subject passthrough contract', () => {
     );
     expect(hookSource).toContain('subjectSelected: writeStoredSubjectId');
   });
-
 });
 
 describe('strong duration constraint (R3 contract)', () => {
@@ -165,23 +163,25 @@ describe('six-step flow & condition split (R6 contract)', () => {
 
   test('shows the same three-timepoint result on completion and in history', () => {
     expect(readText(pageUrl)).toContain('<EmotionChangeTable');
-    expect(readText(new URL('./EffectHistoryPanel.tsx', import.meta.url))).toContain('<EmotionChangeTable');
+    expect(readText(new URL('./EffectHistoryPanel.tsx', import.meta.url))).toContain(
+      '<EmotionChangeTable',
+    );
   });
 });
 
 describe('induction and history', () => {
-  test('a failed induction video offers a retry and a way back to the setup step', () => {
+  test('a failed induction video requires a new run before replay', () => {
     const pageSource = readText(pageUrl);
     const panelsSource = readText(panelsUrl);
-    expect(panelsSource).toContain("inductionVideoFailed && status.kind === 'ready'");
+    expect(panelsSource).toContain('诱发视频播放失败');
     const inductionStageSource = readText(
       new URL('./EffectFullscreenInduction.tsx', import.meta.url),
     );
     expect(inductionStageSource).toContain('onError={onError}');
     expect(pageSource).toContain('setInductionVideoFailed(true)');
-    expect(panelsSource).toContain('重试加载素材');
-    expect(panelsSource).toContain('重置并返回设置步');
-    expect(inductionStageSource).toContain('`${entry.videoId}-${retryCount}`');
+    expect(panelsSource).not.toContain('重试加载素材');
+    expect(pageSource).toContain('请保留本次 BDF');
+    expect(pageSource).toContain('onClick={handleResetFlow}');
   });
 
   test("the history panel shows each run's condition", () => {
@@ -261,7 +261,11 @@ describe('embedded regulation player (condition node contract)', () => {
 
     expect(modelSource).toContain('export function shouldPauseAt(');
     expect(playerSource).toContain('remainingSeconds === 0 || interrupted');
-    expect(playerSource).toContain('useMusicHistory({');
+    const preflight = readText(new URL('./useEffectRegulationPool.ts', import.meta.url));
+    expect(preflight).toContain('useMusicHistory({');
+    expect(preflight).not.toContain('useMaterialLibrary(');
+    expect(readText(panelsUrl)).toContain('tracks={flow.musicTracks}');
+    expect(playerSource).not.toContain('useMusicHistory(');
     expect(musicHistorySource).toContain('listMusicHistory(userId, limit)');
     expect(playerSource).not.toContain('useEegSession');
   });
@@ -315,7 +319,10 @@ describe('timeline / stage / review layout contract', () => {
       '开始播放视频',
     );
     expect(panelsSource).toContain('开始填写');
-    expect(panelsSource).toContain("'开始调控'");
+    expect(panelsSource).not.toContain("'开始调控'");
+    expect(readText(new URL('./EffectRegulationPlayer.tsx', import.meta.url))).toContain(
+      '开始播放并计时',
+    );
     expect(panelsSource).toContain('进入全屏准备');
     expect(panelsSource).toContain('stageSecondaryRow');
     expect(panelsSource).toContain('secondaryActionDanger');

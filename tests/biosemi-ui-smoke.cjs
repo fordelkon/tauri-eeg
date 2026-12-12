@@ -18,6 +18,13 @@ async function main() {
     let connected = false;
     let tested = false;
     window.__BIOSEMI_CALLS__ = calls;
+    const firstPreparation = !release && !sessionStorage.getItem('smoke.probed');
+    if (firstPreparation) {
+      sessionStorage.setItem('smoke.probed', '1');
+      localStorage.setItem('paradigm.libraryRootPath', 'C:/smoke/stale-library');
+      window.oldLibraries = [];
+      window.oldPorts = [];
+    }
     if (release) {
       sessionStorage.setItem('biosemi.experimentPreferences.v1', JSON.stringify({
         mode: 'rehearsal', externalRecordingConfirmed: true, expectedRecordingName: 'old.bdf',
@@ -34,7 +41,11 @@ async function main() {
           const fileName = 'sub-' + plan.subjectId.replace(/^sub-/, '') + '_ses-01_task-' + task + '_run-' + String(runIndex).padStart(2,'0') + '_eeg.bdf';
           return {runIndex, fileName, path: 'C:/smoke/account/' + fileName};
         }
-        if (command === 'trigger_list_ports') return [{ portName: 'COM7', description: 'BioSemi USB Trigger Interface' }];
+        if (command === 'trigger_list_ports') {
+          if (firstPreparation && !window.allowManualRefresh)
+            return new Promise(resolve => window.oldPorts.push(resolve));
+          return [{ portName: 'COM7', description: 'BioSemi USB Trigger Interface' }];
+        }
         if (command === 'trigger_status') return status();
         if (command === 'trigger_test') {
           await new Promise(resolve => { window.__RELEASE_TEST__ = resolve; });
@@ -47,6 +58,8 @@ async function main() {
         if (command === 'experiment_list' || command.startsWith('list_')) return [];
         if (command === 'get_storage_location') return { root: 'C:\\smoke' };
         if (command === 'load_paradigm_video_library') {
+          if (firstPreparation && args.input.rootPath.includes('stale-library'))
+            return new Promise(resolve => window.oldLibraries.push(resolve));
           if (!JSON.stringify(args).includes('smoke')) throw new Error('Fixture library is unavailable until selected.');
           const clip = { videoId: 'smoke-clip', absolutePath: '/video_paradigm/Anxiety/anxiety_vid01.mp4', fileName: 'anxiety_vid01.mp4' };
           return { rootPath: 'C:\\smoke\\videos', anxiety: window.__SMOKE_CLIP_READY__ ? [clip] : [], depression: [], fear: [], calm: [], valid: true, problems: [], readinessWarnings: [] };
@@ -63,16 +76,23 @@ async function main() {
   const go = async () => {
     await page.goto(`${origin}/experiment-settings`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: '实验设置', exact: true }).waitFor();
-    const skip = page.getByRole('button', { name: '跳过', exact: true });
-    if (await skip.isVisible()) await skip.click();
+    assert.equal(await page.getByRole('button', { name: '跳过', exact: true }).count(), 0);
   };
   const review = page.getByLabel('核对并进入', { exact: true });
-  const step = title => page.getByRole('navigation', { name: '实验准备步骤' }).getByRole('button', { name: new RegExp(title) }).click();
+  const navigation = page.getByRole('navigation', { name: '实验准备步骤' });
+  const step = title => navigation.getByRole('button', { name: new RegExp(title) }).click();
+  const states = () => navigation.locator('[data-state]').allTextContents();
+  const revisit = async (label, title) => {
+    await review.getByRole('button', { name: label, exact: true }).click();
+    await page.getByRole('heading', { name: title, exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'preparation-title');
+  };
   try {
     await go();
     if (release) {
       assert.equal(await page.getByRole('option', {name: /排练/}).count(), 0);
       assert.doesNotMatch(await page.locator('body').innerText(), /排练/);
+      assert.deepEqual(await states(), ['已就绪', '待处理', '待处理', '待处理', '待处理']);
       await step('准备素材');
       const root = page.getByLabel('素材库根目录', {exact: true});
       assert.equal(await root.inputValue(), '');
@@ -126,13 +146,20 @@ async function main() {
 
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isDisabled(), true);
-    await step('准备素材');
+    assert.deepEqual(await states(), ['待处理', '排练可选', '待处理', '排练可选', '待处理']);
+    await revisit('前往准备素材', '准备素材');
     await page.getByLabel('素材库根目录', { exact: true }).fill('C:\\smoke\\videos');
     await page.getByRole('button', { name: '验证并保存素材库', exact: true }).click();
     await page.getByText(/素材库已验证：/).waitFor();
+    const pendingLibraries = await page.evaluate(() => {
+      window.oldLibraries.forEach(resolve => resolve({ valid: false }));
+      return window.oldLibraries.length;
+    });
+    assert.equal(pendingLibraries, 1);
+    assert.equal((await states())[2], '已就绪');
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isDisabled(), true);
-    await step('选择实验');
+    await revisit('返回第一步填写被试 ID', '选择实验');
     await page.getByLabel('被试 ID', { exact: true }).fill('smoke-subject');
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isEnabled(), true);
@@ -141,9 +168,18 @@ async function main() {
     await page.getByLabel('模式', { exact: true }).selectOption('formal');
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isDisabled(), true);
-    await step('连接与测试');
+    assert.deepEqual(await states(), ['已就绪', '待处理', '已就绪', '待处理', '待处理']);
+    await revisit('前往连接与测试', '连接与测试');
+    await page.evaluate(() => { window.allowManualRefresh = true; });
+    await page.getByRole('button', {name: '刷新端口'}).click();
     await page.getByRole('button', { name: '连接触发盒', exact: true }).click();
     await page.getByText('触发盒已连接 · COM7 · 未测试', { exact: true }).waitFor();
+    const pendingPorts = await page.evaluate(() => {
+      window.oldPorts.forEach(resolve => resolve([]));
+      return window.oldPorts.length;
+    });
+    assert.equal(pendingPorts, 1);
+    await page.getByRole('button', {name: '断开触发盒'}).waitFor();
     const reservedCount = () => page.evaluate(() => window.__BIOSEMI_CALLS__.filter(c => c.command === 'reserve_bdf_destination').length);
     await page.getByRole('button', {name:'准备并复制短测试 BDF 路径'}).click();
     const testPath = await page.getByLabel('短测试 BDF 路径',{exact:true}).inputValue();
@@ -159,6 +195,7 @@ async function main() {
     await test.click();
     await page.waitForFunction(() => typeof window.__RELEASE_TEST__ === 'function');
     assert.equal(await test.isDisabled(), true);
+    assert.equal(await navigation.locator('button:disabled').count(), 5);
     const during = await textBox();
     assert.ok(Math.abs(before.y - during.y) < 1, 'Loading must not move button text down');
     assert.ok(Math.abs(before.height - during.height) < 1, 'Loading must not resize button height');
@@ -167,14 +204,16 @@ async function main() {
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isDisabled(), true);
     await screenshot('preparation-missing-recording.png');
-    await step('保存脑电');
+    await revisit('前往保存脑电', '保存脑电');
     await page.getByRole('button',{name:'复制正式 BDF 路径',exact:true}).click();
     const firstPath = await page.getByLabel('正式 BDF 路径',{exact:true}).inputValue();
     assert.equal(firstPath,testPath.replace('_acq-triggercheck',''));
     assert.equal(await reservedCount(),1);
     await page.getByRole('checkbox', {name:'我已在 ActiView 启动本次 BDF 保存'}).check();
+    assert.deepEqual(await states(), Array(5).fill('已就绪'));
     await step('选择实验');
     await page.getByLabel('被试 ID',{exact:true}).fill('smoke-subject-2');
+    assert.deepEqual(await states(), ['已就绪', '已就绪', '已就绪', '待处理', '待处理']);
     await step('保存脑电');
     assert.equal(await page.getByLabel('正式 BDF 路径',{exact:true}).count(),0);
     assert.equal(await page.getByRole('checkbox', {name:'我已在 ActiView 启动本次 BDF 保存'}).isDisabled(),true);

@@ -3,7 +3,7 @@ import { getTriggerStatus } from '../experiment/api';
 import { readExperimentPreferences } from '../experiment/settings';
 import { isRegulationWindowOpenInStorage } from '../pages/home/effectEvaluationFlow';
 import ParadigmVideoPreview from './ParadigmVideoPreview';
-import { buildParadigmQueue } from './paradigmApi';
+import { BASELINE_REST_MS, POST_VIDEO_REST_MS, STARTING_HINT_MS } from './paradigmTimeline';
 import { useParadigmVideoLibrary } from './useParadigmVideoLibrary';
 import { ParadigmLibraryList } from './ParadigmLibraryList';
 import { readStoredSubjectId, writeStoredSubjectId } from '../storage/currentSubject';
@@ -19,7 +19,6 @@ import {
   sessionKindDescriptions,
   sessionKindShortLabels,
   sessionKinds,
-  toLibraryErrorMessage,
 } from './paradigmSessionKinds';
 import type {
   ParadigmEmotion,
@@ -28,6 +27,7 @@ import type {
   ParadigmVideoEntry,
 } from './types';
 import styles from './ParadigmSession.module.css';
+import panels from './ParadigmPanels.module.css';
 
 export const PARADIGM_MIN_VIDEOS_PER_CLASS = 5;
 
@@ -64,25 +64,27 @@ export default function ParadigmSetupPanel({
   const [triggerTested, setTriggerTested] = useState(false);
   const preferences = readExperimentPreferences();
   useEffect(() => {
-    let disposed = false;
-    const refresh = () =>
+    let generation = 0;
+    const refresh = () => {
+      const request = ++generation;
       void getTriggerStatus()
         .then((status) => {
-          if (!disposed) {
+          if (generation === request) {
             setTriggerConnected(status.connected);
             setTriggerTested(status.tested);
           }
         })
         .catch(() => {
-          if (!disposed) {
+          if (generation === request) {
             setTriggerConnected(false);
             setTriggerTested(false);
           }
         });
+    };
     refresh();
     window.addEventListener('focus', refresh);
     return () => {
-      disposed = true;
+      generation += 1;
       window.removeEventListener('focus', refresh);
     };
   }, []);
@@ -91,8 +93,7 @@ export default function ParadigmSetupPanel({
   );
   const [subjectId, setSubjectId] = useState(() => preparedSubjectId ?? readStoredSubjectId());
   const [sessionRunId, setSessionRunId] = useState(() => defaultSessionRunId(new Date()));
-  // Field errors stay hidden until a field is left blank on blur or a start
-  // attempt, so first entry isn't greeted by two red "请填写…" lines.
+  // Inline field errors stay hidden until blur.
   const [touchedFields, setTouchedFields] = useState({
     sessionRunId: false,
     subjectId: false,
@@ -101,23 +102,20 @@ export default function ParadigmSetupPanel({
   // collection on a real run, so it resets on every app launch.
   const [rehearsalSelected, setDryRun] = useState(() => preferences.mode === 'rehearsal');
   const dryRun = __EXPERIMENT_DEV__ && rehearsalSelected;
-  const [startingSession, setStartingSession] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
   const sessionKindGroupRef = useRef<HTMLDivElement>(null);
   // Video-library state (load/restore, silent queue preview, preview modal)
   // lives in its own hook; only the start gate stays on the panel.
   const {
     chooseLibraryRoot,
-    clearQueuePreview,
     library,
     libraryError,
     loadingLibrary,
     previewVideo,
     queueError,
     queuePreview,
-    queuePreviewInputsRef,
-    selectedVideoIds,
+    retryQueue,
     setPreviewVideo,
-    setQueueError,
   } = useParadigmVideoLibrary({ sessionKind, sessionRunId });
 
   // Debounced subject-id persistence: localStorage.setItem per keystroke
@@ -127,19 +125,9 @@ export default function ParadigmSetupPanel({
   const pendingSubjectIdRef = useRef<string | null>(null);
 
   const activeBlocks = PARADIGM_BLOCKS_BY_KIND[sessionKind];
-  const scheduleText = activeBlocks.map((emotion) => paradigmEmotionLabels[emotion]).join(' → ');
-  const scheduleHint =
-    activeBlocks.length === 1
-      ? `${scheduleText} · 点击开始后连续随机播放 ${PARADIGM_TRIALS_PER_CLASS} 个视频`
-      : `${scheduleText} · 每类 ${PARADIGM_TRIALS_PER_CLASS} 个视频连续随机播放,阶段间休息`;
-
-  const updateSessionKind = useCallback(
-    (kind: ParadigmSessionKind) => {
-      setSessionKind(kind);
-      clearQueuePreview();
-    },
-    [clearQueuePreview],
-  );
+  const scheduleText = activeBlocks
+    .map((emotion) => `${paradigmEmotionLabels[emotion]} × ${PARADIGM_TRIALS_PER_CLASS}`)
+    .join(' → ');
 
   // WAI-ARIA radio pattern: ArrowLeft/ArrowRight move to (and select) the
   // neighbouring pill with wrap-around; focus follows the selection. The
@@ -156,41 +144,37 @@ export default function ParadigmSetupPanel({
       const nextKind =
         sessionKinds[(currentIndex + offset + sessionKinds.length) % sessionKinds.length];
 
-      updateSessionKind(nextKind);
+      setSessionKind(nextKind);
       sessionKindGroupRef.current
         ?.querySelector<HTMLButtonElement>(`[data-session-kind="${nextKind}"]`)
         ?.focus();
     },
-    [sessionKind, updateSessionKind],
+    [sessionKind],
   );
 
   // "Connected" alone is not proof the port can carry triggers — a Bluetooth
   // virtual port opens just as happily and fails every write — so a passed
   // test pulse (254) since the last connect is part of device readiness.
-  const devicesReady = triggerConnected && triggerTested && preferences.externalRecordingConfirmed;
   const subjectIdTrimmed = subjectId.trim();
   const sessionRunIdTrimmed = sessionRunId.trim();
-  const libraryValid = library?.valid ?? false;
-  const canStartSession =
-    (dryRun || devicesReady) &&
-    libraryValid &&
-    subjectIdTrimmed.length > 0 &&
-    sessionRunIdTrimmed.length > 0 &&
-    !startPending &&
-    !startingSession;
-
-  // One-line readiness reason, highest priority first (E-Prime startup style).
-  const notReadyReason = dryRun
-    ? '排练模式：保存实验日志，不发送硬件 Trigger。'
-    : !devicesReady
-      ? '请到实验设置连接触发盒，发送测试 Trigger（254），并确认 ActiView 已开始保存 BDF。'
-      : !libraryValid
-        ? '等待有效的视频根目录…'
-        : subjectIdTrimmed.length === 0
-          ? '请填写被试 ID'
-          : sessionRunIdTrimmed.length === 0
-            ? '请填写本次唯一的会话运行 ID'
-            : null;
+  function getBlocker() {
+    if (!subjectIdTrimmed) return '请填写被试 ID。';
+    if (!sessionRunIdTrimmed) return '请填写本次唯一的会话运行 ID。';
+    if (loadingLibrary) return '正在读取素材库…';
+    if (!library?.valid) return '请选择有效的视频根目录。';
+    if (queueError) return '请重新生成试次队列。';
+    if (!queuePreview) return '正在生成试次队列…';
+    if (!dryRun) {
+      if (!triggerConnected) return '请返回实验设置连接触发盒。';
+      if (!triggerTested) return '请返回实验设置发送测试 Trigger（254）。';
+      if (!preferences.externalRecordingConfirmed) {
+        return '请返回实验设置，准备新的 BDF 并确认 ActiView 正在保存。';
+      }
+    }
+    return null;
+  }
+  const blocker = getBlocker();
+  const canStartSession = !blocker && !startPending && !previewVideo;
 
   // Stable handler handed to the memoized ParadigmLibraryList so the list
   // never re-renders because of a new preview-opening closure.
@@ -238,16 +222,8 @@ export default function ParadigmSetupPanel({
     setTouchedFields((current) => (current[field] ? current : { ...current, [field]: true }));
   }, []);
 
-  const updateSessionRunId = useCallback(
-    (value: string) => {
-      setSessionRunId(value);
-      clearQueuePreview();
-    },
-    [clearQueuePreview],
-  );
-
-  const startSession = useCallback(async () => {
-    if (!library || !canStartSession) {
+  function startSession() {
+    if (!queuePreview || !canStartSession) {
       return;
     }
 
@@ -255,58 +231,40 @@ export default function ParadigmSetupPanel({
     // (R4/F4): a live regulation window owns the operator's attention and
     // possibly the EEG recording, mirroring the wizard's own paradigm check.
     if (isRegulationWindowOpenInStorage(window.sessionStorage)) {
-      setQueueError('效果评价调控进行中，请先回到「效果评价」结束本次调控，再开始实验范式。');
+      setConflict('效果评价调控进行中，请先回到「效果评价」结束本次调控，再开始实验范式。');
       return;
     }
 
-    // Any start attempt reveals blank-field errors even without a blur.
-    setTouchedFields({ sessionRunId: true, subjectId: true });
-    setStartingSession(true);
-
-    try {
-      // build_paradigm_queue is deterministic per session_run_id: when the
-      // current preview was built from exactly these inputs, reuse it instead
-      // of paying for a second backend directory scan on the start path.
-      const previewInputs = queuePreviewInputsRef.current;
-      const canReusePreview =
-        queuePreview !== null &&
-        previewInputs !== null &&
-        previewInputs.rootPath === library.rootPath &&
-        previewInputs.sessionRunId === sessionRunIdTrimmed &&
-        previewInputs.sessionKind === sessionKind;
-      const queue = canReusePreview
-        ? queuePreview
-        : await buildParadigmQueue(library.rootPath, sessionRunIdTrimmed, sessionKind);
-      onStartSession({
-        sessionKind,
-        subjectId: subjectIdTrimmed,
-        sessionRunId: sessionRunIdTrimmed,
-        queue,
-        dryRun,
-      });
-    } catch (error) {
-      setQueueError(toLibraryErrorMessage(error));
-    } finally {
-      setStartingSession(false);
-    }
-  }, [
-    canStartSession,
-    dryRun,
-    library,
-    onStartSession,
-    queuePreview,
-    queuePreviewInputsRef,
-    sessionKind,
-    sessionRunIdTrimmed,
-    setQueueError,
-    subjectIdTrimmed,
-  ]);
+    setConflict(null);
+    onStartSession({
+      sessionKind,
+      subjectId: subjectIdTrimmed,
+      sessionRunId: sessionRunIdTrimmed,
+      queue: queuePreview.queue,
+      dryRun,
+    });
+  }
 
   return (
-    <div className={styles.panel} aria-label="实验范式设置">
-      <section className={styles.panelSection} aria-label="实验信息">
-        <h2 className={styles.sectionTitle}>实验信息</h2>
-        <p className={styles.sectionHint}>{scheduleHint}</p>
+    <div className={`${styles.panel} ${panels.panel}`} aria-label="实验范式设置">
+      <fieldset
+        className={panels.panelSection}
+        disabled={startPending || !!previewVideo}
+        aria-label="实验信息"
+      >
+        <div className={panels.planHeader}>
+          <h2 className={styles.sectionTitle}>
+            {preparedKind ? sessionKindShortLabels[preparedKind] : '实验信息'}
+          </h2>
+          <span>
+            {scheduleText} · 共 {activeBlocks.length * PARADIGM_TRIALS_PER_CLASS} 个试次
+          </span>
+        </div>
+        <p className={styles.sectionHint}>
+          每个试次先静息 {BASELINE_REST_MS / 1000} 秒，提示 {STARTING_HINT_MS / 1000}{' '}
+          秒，观看视频后静息 {POST_VIDEO_REST_MS / 1000} 秒，再填写 SAM。
+          {activeBlocks.length > 1 && '阶段间休息，由主试确认继续。'}
+        </p>
 
         <div className={styles.fieldGrid}>
           <label className={styles.fieldLabel}>
@@ -329,7 +287,7 @@ export default function ParadigmSetupPanel({
             <input
               className={styles.textInput}
               value={sessionRunId}
-              onChange={(event) => updateSessionRunId(event.currentTarget.value)}
+              onChange={(event) => setSessionRunId(event.currentTarget.value)}
               onBlur={() => markFieldTouched('sessionRunId')}
               placeholder="例如 run-20260823-1945"
               autoComplete="off"
@@ -340,9 +298,7 @@ export default function ParadigmSetupPanel({
           </label>
         </div>
 
-        {preparedKind ? (
-          <p>{sessionKindShortLabels[preparedKind]}</p>
-        ) : (
+        {!preparedKind && (
           <div
             ref={sessionKindGroupRef}
             className={styles.pillRadioRow}
@@ -364,7 +320,7 @@ export default function ParadigmSetupPanel({
                   tabIndex={isSelected ? 0 : -1}
                   title={sessionKindDescriptions[kind]}
                   className={`${styles.pillRadio} ${isSelected ? styles.selectedPillRadio : ''}`}
-                  onClick={() => updateSessionKind(kind)}
+                  onClick={() => setSessionKind(kind)}
                 >
                   {sessionKindShortLabels[kind]}
                 </button>
@@ -373,9 +329,7 @@ export default function ParadigmSetupPanel({
           </div>
         )}
 
-        <div className={styles.subSectionRow} aria-hidden="true">
-          视频素材
-        </div>
+        <h3 className={styles.subSectionRow}>视频素材</h3>
 
         <div className={styles.actionRow}>
           <button
@@ -409,7 +363,7 @@ export default function ParadigmSetupPanel({
         ) : null}
 
         {library && library.problems.length > 0 ? (
-          <ul className={styles.problemList}>
+          <ul className={styles.problemList} role="alert">
             {library.problems.map((problem) => (
               <li key={problem}>{problem}</li>
             ))}
@@ -417,33 +371,46 @@ export default function ParadigmSetupPanel({
         ) : null}
 
         {library && library.readinessWarnings.length > 0 ? (
-          <div className={styles.warningBanner} role="note">
+          <details className={styles.warningBanner}>
+            <summary>素材数量提醒 · {library.readinessWarnings.length} 项，不影响本次启动</summary>
             {library.readinessWarnings.map((warning) => (
               <p key={warning}>{warning}</p>
             ))}
-          </div>
+          </details>
         ) : null}
 
         {library ? (
           <ParadigmLibraryList
             library={library}
-            selectedVideoIds={selectedVideoIds}
+            positions={queuePreview?.positions}
             onSelectPreview={handlePreviewSelect}
           />
         ) : null}
 
-        {libraryError ? <div className={styles.warningBanner}>{libraryError}</div> : null}
-        {queueError ? <div className={styles.warningBanner}>{queueError}</div> : null}
-
-        <div className={styles.subSectionRow} aria-hidden="true">
-          就绪
-        </div>
-
-        <div className={styles.readinessRow}>
-          {__EXPERIMENT_DEV__ && (
+        {libraryError && (
+          <div role="alert" className={styles.errorBanner}>
+            {libraryError}
+          </div>
+        )}
+        {queueError && (
+          <div className={`${styles.actionRow} ${styles.warningBanner}`}>
+            <span role="alert">{queueError}</span>
             <button
               type="button"
-              disabled={preparedKind !== undefined}
+              className={`${styles.secondaryButton} ${styles.miniButton}`}
+              onClick={retryQueue}
+            >
+              重新生成队列
+            </button>
+          </div>
+        )}
+
+        <h3 className={styles.subSectionRow}>开始前核对</h3>
+
+        <div className={styles.readinessRow}>
+          {__EXPERIMENT_DEV__ && !preparedKind ? (
+            <button
+              type="button"
               role="switch"
               aria-checked={dryRun}
               title="切换排练模式。排练不发送硬件 Trigger，仍保存实验事件与 SAM"
@@ -452,40 +419,57 @@ export default function ParadigmSetupPanel({
             >
               {dryRun ? '排练 · 不发送 Trigger' : '正式 · 发送 Trigger'}
             </button>
+          ) : (
+            <strong>{dryRun ? '排练 · 不发送 Trigger' : '正式 · 发送 Trigger'}</strong>
           )}
-          <span
-            className={`${styles.deviceLight} ${styles.miniLight} ${triggerConnected ? styles.connectedLight : ''}`}
-          >
+          {!dryRun && (
             <span
-              className={`${styles.deviceLightDot} ${styles.miniLightDot} ${triggerConnected ? styles.connectedLightDot : ''}`}
-              aria-hidden="true"
-            />
-            Trigger{' '}
-            {triggerConnected
-              ? triggerTested
-                ? '已连接 · 测试通过'
-                : '已连接 · 未测试'
-              : '未连接'}
-          </span>
+              className={`${styles.deviceLight} ${styles.miniLight} ${triggerConnected && triggerTested ? styles.connectedLight : ''}`}
+            >
+              <span
+                className={`${styles.deviceLightDot} ${styles.miniLightDot} ${triggerConnected && triggerTested ? styles.connectedLightDot : ''}`}
+                aria-hidden="true"
+              />
+              Trigger{' '}
+              {triggerConnected
+                ? triggerTested
+                  ? '已连接 · 测试通过'
+                  : '已连接 · 未测试'
+                : '未连接'}
+            </span>
+          )}
+          {!dryRun && (
+            <span>
+              {preferences.externalRecordingConfirmed ? '已确认 BDF 保存' : '待确认 BDF 保存'}
+            </span>
+          )}
 
           <button
             type="button"
-            className={styles.primaryButton}
+            className={`${styles.primaryButton} ${panels.start}`}
             disabled={!canStartSession}
-            onClick={() => void startSession()}
+            onClick={startSession}
           >
-            {startPending || startingSession ? '启动中…' : '开始实验'}
+            {startPending ? '启动中…' : '开始实验'}
           </button>
         </div>
 
+        {blocker && (
+          <p role="status" className={styles.sectionHint}>
+            {blocker}
+          </p>
+        )}
         <p className={styles.sectionHint}>
-          视频与静息阶段按 Esc 可申请结束实验。
-          {dryRun && '排练时，Ctrl + Shift + S 跳过当前试次并记录跳过原因。'}
+          组内连续随机播放，修改会话运行 ID 会重新编排试次。 视频与静息阶段按 Esc 可申请结束实验。
+          {dryRun && '排练时可按 Ctrl + Shift + S 跳过当前试次，跳过会记入日志。'}
         </p>
-        {notReadyReason ? <p className={styles.sectionHint}>{notReadyReason}</p> : null}
 
-        {startError ? <div className={styles.errorBanner}>{startError}</div> : null}
-      </section>
+        {(conflict || startError) && (
+          <div role="alert" className={styles.errorBanner}>
+            {conflict || startError}
+          </div>
+        )}
+      </fieldset>
 
       {previewVideo ? (
         <ParadigmVideoPreview entry={previewVideo.entry} onClose={() => setPreviewVideo(null)} />

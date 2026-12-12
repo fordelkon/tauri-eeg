@@ -92,18 +92,27 @@ export function isVideoDurationOutOfRange(durationSeconds: number) {
   return durationSeconds < VIDEO_MIN_SECONDS || durationSeconds > VIDEO_MAX_SECONDS;
 }
 
-/**
- * Countdown display value is the whole-second ceiling of the remaining time,
- * which only moves once per second while ticks arrive far more often; on an
- * unchanged ceiling this returns the stored value so React's Object.is check
- * bails out of the state update and the fullscreen portal subtree skips the
- * otherwise-useless re-render (10 Hz -> 1 Hz for a 100 ms tick).
- */
-export function coalesceCountdownTickMs(
-  storedRemainingMs: number,
-  measuredRemainingMs: number,
-): number {
-  return Math.ceil(measuredRemainingMs / 1000) === Math.ceil(storedRemainingMs / 1000)
-    ? storedRemainingMs
-    : measuredRemainingMs;
+/** Fixations need only a deadline. The visible cue also updates at each second boundary. */
+export function scheduleTrialCountdown(
+  phase: ParadigmTrialPhase,
+  display: (seconds: number) => void,
+  complete: () => void,
+): () => void {
+  const duration = getTimedPhaseDurationMs(phase);
+  if (duration === null) return () => {};
+  const deadline = performance.now() + duration;
+  let visible = Math.ceil(duration / 1000);
+  let timer: ReturnType<typeof setTimeout>;
+  function wake() {
+    const left = deadline - performance.now();
+    if (left <= 0) return complete();
+    if (phase === 'hint' && Math.ceil(left / 1000) !== visible) {
+      visible = Math.ceil(left / 1000);
+      display(visible);
+    }
+    const next = phase === 'hint' ? left - (visible - 1) * 1000 : left;
+    timer = setTimeout(wake, Math.ceil(next));
+  }
+  wake();
+  return () => clearTimeout(timer);
 }

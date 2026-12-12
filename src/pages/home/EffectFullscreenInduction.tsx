@@ -25,7 +25,6 @@ type EffectFullscreenInductionProps = {
   onReturnToSettings?: () => void;
   rehearsal: boolean;
   onTestSkip: () => void;
-  retryCount: number;
 };
 
 function toPlayableInductionUrl(sourcePath: string) {
@@ -52,7 +51,6 @@ export function EffectFullscreenInduction({
   onReturnToSettings,
   rehearsal,
   onTestSkip,
-  retryCount,
 }: EffectFullscreenInductionProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [hasOnset, setHasOnset] = useState(false);
@@ -105,7 +103,7 @@ export function EffectFullscreenInduction({
 
       <div className={styles.fullscreenVideoFrame}>
         <video
-          key={`${entry.videoId}-${retryCount}`}
+          key={entry.videoId}
           ref={videoRef}
           className={isPlaying ? styles.fullscreenRegulationVideo : styles.fullscreenPreloadedVideo}
           src={toPlayableInductionUrl(entry.absolutePath)}

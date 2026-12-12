@@ -1,13 +1,14 @@
+import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
-export default tseslint.config(
+export default defineConfig(
   { ignores: ['dist', 'node_modules', 'src-tauri', 'music-service', 'video_paradigm'] },
   ...tseslint.configs.recommended,
   {
-    files: ['src/**/*.{ts,tsx}'],
+    files: ['src/**/*.{ts,tsx}', 'tests/**/*.ts'],
     plugins: {
       'react-hooks': reactHooks,
       'react-refresh': reactRefresh,
@@ -21,6 +22,18 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': [
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+    },
+  },
+  {
+    // The Node smoke tests explicitly use CommonJS, unlike the ESM app.
+    files: ['tests/**/*.cjs'],
+    rules: {
+      '@typescript-eslint/no-require-imports': [
+        'error',
+        {
+          allow: ['^node:', '^playwright(?:-core)?$', '^\\./.*\\.cjs$'],
+        },
       ],
     },
   },

@@ -1,11 +1,14 @@
 import { DEVELOPMENT_BUILD } from '../experiment/buildMode';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent } from 'react';
 import DevAutoFillButton, { type ScaleFillItem } from '../mentalScale/scaleUi/DevAutoFillButton';
 import ScaleAnchorGroup from '../mentalScale/scaleUi/ScaleAnchorGroup';
+import { ratingShortcut } from '../mentalScale/scaleUi/ratingNavigation';
+import { isImeKey } from '../ui/imeKey';
 import type { SelfReport } from './types';
 import styles from './ParadigmSession.module.css';
+import dialogStyles from './SamRatingDialog.module.css';
 
 type Props = {
   rehearsal: boolean;
@@ -102,8 +105,17 @@ export default function SamRatingDialog({
   const [isDominanceOpen, setIsDominanceOpen] = useState(false);
   const dialogRef = useRef<HTMLElement | null>(null);
   const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focusSubmitWhenReady = useRef(false);
   const optionContainersRef = useRef(new Map<RatingRowKey, HTMLDivElement>());
   const isReady = valence !== null && arousal !== null;
+
+  // The second digit enables the button only after React commits the answer.
+  useLayoutEffect(() => {
+    if (isReady && focusSubmitWhenReady.current) {
+      focusSubmitWhenReady.current = false;
+      submitButtonRef.current?.focus();
+    }
+  }, [isReady]);
 
   // Visible rating rows in focus order; dominance only counts once expanded.
   const visibleRowKeys: readonly RatingRowKey[] = isDominanceOpen
@@ -128,7 +140,10 @@ export default function SamRatingDialog({
   };
 
   const focusRow = (rowKey: RatingRowKey) => {
-    optionContainersRef.current.get(rowKey)?.querySelector<HTMLButtonElement>('button')?.focus();
+    optionContainersRef.current
+      .get(rowKey)
+      ?.querySelector<HTMLButtonElement>('button[tabindex="0"]')
+      ?.focus();
   };
 
   // Digit flow: after a row answers, jump to the next visible row; past the
@@ -142,6 +157,12 @@ export default function SamRatingDialog({
     const nextRowKey = visibleRowKeys[index + 1];
     if (nextRowKey) {
       focusRow(nextRowKey);
+    } else if (rowKey !== 'valence' && valence === null) {
+      focusRow('valence');
+    } else if (rowKey !== 'arousal' && arousal === null) {
+      focusRow('arousal');
+    } else if (!isReady) {
+      focusSubmitWhenReady.current = true;
     } else {
       submitButtonRef.current?.focus();
     }
@@ -149,9 +170,10 @@ export default function SamRatingDialog({
 
   const handleRowKeyDown =
     (rowKey: RatingRowKey) => (event: KeyboardEvent<HTMLFieldSetElement>) => {
-      if (/^[1-9]$/.test(event.key)) {
+      const score = ratingShortcut(event.nativeEvent, RATING_MAX);
+      if (score !== undefined) {
         event.preventDefault();
-        selectForRow(rowKey)(Number(event.key));
+        selectForRow(rowKey)(score);
         advanceFocusAfter(rowKey);
         return;
       }
@@ -160,7 +182,9 @@ export default function SamRatingDialog({
         // Suppress the focused option's native activation so submission
         // fires exactly once instead of re-selecting the same value.
         event.preventDefault();
-        handleSubmit();
+        if (!event.repeat && !isImeKey(event.nativeEvent)) {
+          handleSubmit();
+        }
       }
     };
 
@@ -203,7 +227,9 @@ export default function SamRatingDialog({
       return;
     }
 
-    const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not(:disabled)'));
+    const focusable = Array.from(
+      dialog.querySelectorAll<HTMLElement>('button:not(:disabled, [tabindex="-1"])'),
+    );
     if (focusable.length === 0) {
       return;
     }
@@ -225,14 +251,15 @@ export default function SamRatingDialog({
   // animation transform.
   return createPortal(
     <div
-      className={`${styles.dialogOverlay} fixed inset-0 flex items-center justify-center p-22px`}
+      className={`${styles.dialogOverlay} fixed inset-0 flex items-center justify-center p-12px`}
       role="presentation"
     >
       <section
-        className={styles.dialog}
+        className={`${styles.dialog} ${dialogStyles.sheet}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="sam-rating-title"
+        aria-describedby="sam-rating-instructions"
         ref={dialogRef}
         onKeyDown={handleDialogKeyDown}
       >
@@ -241,8 +268,9 @@ export default function SamRatingDialog({
           <h2 className={styles.dialogTitle} id="sam-rating-title">
             刚才的视频让你感觉如何?
           </h2>
-          <p className={styles.dialogDescription}>
+          <p className={styles.dialogDescription} id="sam-rating-instructions">
             第 {videoNumber} / {videosInBlock} 个视频 · 请按真实感受评分
+            <span className={dialogStyles.shortcut}>数字键 1–9 评分，Tab 切换评分项</span>
           </p>
         </header>
 
@@ -279,6 +307,7 @@ export default function SamRatingDialog({
             onSelect={setDominance}
             onKeyDown={handleRowKeyDown('dominance')}
             registerOptionsContainer={registerOptionsContainer('dominance')}
+            autoFocusFirstOption
           />
         ) : (
           <button
@@ -290,7 +319,7 @@ export default function SamRatingDialog({
           </button>
         )}
 
-        <footer className={styles.dialogFooter}>
+        <footer className={`${styles.dialogFooter} ${dialogStyles.footer}`}>
           {DEVELOPMENT_BUILD && rehearsal && (
             <DevAutoFillButton
               items={fillItems}
@@ -303,8 +332,12 @@ export default function SamRatingDialog({
               onClear={handleClearRatings}
             />
           )}
-          <span className={styles.dialogFooterHint}>
-            {isReady ? '两项必选评分已完成。' : '请先完成愉悦度与唤醒度评分。'}
+          <span className={styles.dialogFooterHint} role="status">
+            {isReady
+              ? '必填 2 / 2 · 可以提交'
+              : valence === null && arousal === null
+                ? '必填 0 / 2 · 请评愉悦度和唤醒度'
+                : `必填 1 / 2 · 请评${valence === null ? '愉悦度' : '唤醒度'}`}
           </span>
           <button
             type="button"

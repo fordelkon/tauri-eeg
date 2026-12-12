@@ -1,15 +1,19 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import importlib.util
 import os
 import sys
+import tomllib
 import types
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+from unittest.mock import patch
 
-import tomllib
-
+if TYPE_CHECKING:
+    from torch import Tensor
 
 SERVICE_ROOT = Path(__file__).resolve().parents[1]
 SERVER_PATH = SERVICE_ROOT / "server.py"
@@ -19,14 +23,14 @@ class _FakeNoGrad:
     def __enter__(self) -> None:
         return None
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
         return None
 
 
 class _FakeTorch(types.ModuleType):
-    float32 = "float32"
-    int16 = "int16"
-    cuda_available = False
+    float32: str = "float32"
+    int16: str = "int16"
+    cuda_available: bool = False
 
     class cuda:
         @staticmethod
@@ -39,12 +43,12 @@ class _FakeTorch(types.ModuleType):
 
 
 class _FakeAudio:
-    shape = (3,)
+    shape: tuple[int, ...] = (3,)
 
-    def detach(self) -> "_FakeAudio":
+    def detach(self) -> _FakeAudio:
         return self
 
-    def cpu(self) -> "_FakeAudio":
+    def cpu(self) -> _FakeAudio:
         return self
 
     def numpy(self):
@@ -53,49 +57,51 @@ class _FakeAudio:
 
 class _FakeTensorAudio:
     def __init__(self, shape: tuple[int, ...]) -> None:
-        self.shape = shape
+        self.shape: tuple[int, ...] = shape
 
-    def detach(self) -> "_FakeTensorAudio":
+    def detach(self) -> _FakeTensorAudio:
         return self
 
-    def cpu(self) -> "_FakeTensorAudio":
+    def cpu(self) -> _FakeTensorAudio:
         return self
 
-    def unsqueeze(self, dim: int) -> "_FakeTensorAudio":
+    def unsqueeze(self, dim: int) -> _FakeTensorAudio:
         shape = list(self.shape)
         shape.insert(dim, 1)
         return _FakeTensorAudio(tuple(shape))
 
-    def squeeze(self, dim: int) -> "_FakeTensorAudio":
+    def squeeze(self, dim: int) -> _FakeTensorAudio:
         shape = list(self.shape)
         if shape[dim] == 1:
-            shape.pop(dim)
+            _ = shape.pop(dim)
         return _FakeTensorAudio(tuple(shape))
 
-    def transpose(self, dim0: int, dim1: int) -> "_FakeTensorAudio":
+    def transpose(self, dim0: int, dim1: int) -> _FakeTensorAudio:
         shape = list(self.shape)
         shape[dim0], shape[dim1] = shape[dim1], shape[dim0]
         return _FakeTensorAudio(tuple(shape))
 
 
 class _FakeModel:
-    sample_rate = 44100
+    sample_rate: int = 44100
 
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
 
-    def generate(self, **kwargs):
+    def generate(self, **kwargs: object) -> _FakeAudio:
         self.calls.append(kwargs)
         return _FakeAudio()
 
 
 class _FakeStableAudioModel:
-    loaded_model = _FakeModel()
+    loaded_model: _FakeModel = _FakeModel()
 
     @staticmethod
-    def from_pretrained(model_name: str) -> _FakeModel:
+    def from_pretrained(model_name: str, *, device: str) -> _FakeModel:
         if model_name != "small-music":
             raise ValueError(model_name)
+        if device != "cpu":
+            raise ValueError("Device override was not applied when loading the model")
         return _FakeStableAudioModel.loaded_model
 
 
@@ -106,7 +112,7 @@ def _load_server_module(device_override: str | None = None, cuda_available: bool
     _FakeTorch.cuda_available = cuda_available
     sys.modules["torch"] = _FakeTorch("torch")
     if device_override is None:
-        os.environ.pop("MUSIC_SERVICE_DEVICE", None)
+        _ = os.environ.pop("MUSIC_SERVICE_DEVICE", None)
     else:
         os.environ["MUSIC_SERVICE_DEVICE"] = device_override
     try:
@@ -116,14 +122,20 @@ def _load_server_module(device_override: str | None = None, cuda_available: bool
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
-        return module
+        if TYPE_CHECKING:
+            # The isolated module above executes the very same server.py,
+            # with a fake Torch module in place for this test only.
+            import server as loaded
+        else:
+            loaded = module
+        return loaded
     finally:
         if original_torch is None:
-            sys.modules.pop("torch", None)
+            _ = sys.modules.pop("torch", None)
         else:
             sys.modules["torch"] = original_torch
         if original_device_override is None:
-            os.environ.pop("MUSIC_SERVICE_DEVICE", None)
+            _ = os.environ.pop("MUSIC_SERVICE_DEVICE", None)
         else:
             os.environ["MUSIC_SERVICE_DEVICE"] = original_device_override
         _FakeTorch.cuda_available = original_cuda_available
@@ -133,7 +145,7 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def test_pyproject_installs_official_stable_audio3_library(self) -> None:
         pyproject = tomllib.loads((SERVICE_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
-        dependencies = pyproject["project"]["dependencies"]
+        dependencies = cast(list[str], pyproject["project"]["dependencies"])
 
         self.assertIn(
             "stable-audio-3 @ git+https://github.com/Stability-AI/stable-audio-3.git",
@@ -143,9 +155,10 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
     def test_pyproject_uses_cuda_pytorch_wheels_on_windows_and_linux(self) -> None:
         pyproject = tomllib.loads((SERVICE_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
-        optional_dependencies = pyproject["project"]["optional-dependencies"]
-        index_names = {index["name"]: index for index in pyproject["tool"]["uv"]["index"]}
-        sources = pyproject["tool"]["uv"]["sources"]
+        optional_dependencies = cast(dict[str, list[str]], pyproject["project"]["optional-dependencies"])
+        indexes = cast(list[dict[str, str | bool]], pyproject["tool"]["uv"]["index"])
+        index_names = {index["name"]: index for index in indexes}
+        sources = cast(dict[str, list[dict[str, str]]], pyproject["tool"]["uv"]["sources"])
 
         self.assertIn("torch==2.7.1", optional_dependencies["cu128"])
         self.assertIn("torchaudio==2.7.1", optional_dependencies["cu128"])
@@ -178,8 +191,6 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_wav_passes_prompt_and_duration_to_model(self) -> None:
         server = _load_server_module()
         fake_model = _FakeModel()
-        server.model = fake_model
-        server.save_wav = lambda output_path, audio, sample_rate: None
         request = server.GenerateRequest(
             prompt="calm piano instrumental",
             duration=30,
@@ -187,7 +198,9 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
             output_dir=str(SERVICE_ROOT),
         )
 
-        await server.generate_wav(request, SERVICE_ROOT / "ignored.wav")
+        with patch.object(server, "model", fake_model), patch.object(server, "save_wav") as save:
+            await server.generate_wav(request, SERVICE_ROOT / "ignored.wav")
+            save.assert_called_once()
 
         self.assertEqual(
             fake_model.calls,
@@ -199,19 +212,33 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(server.device, "cpu")
 
+    async def test_lifespan_loads_without_blocking_startup_and_cleans_up(self) -> None:
+        server = _load_server_module()
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def load() -> None:
+            started.set()
+            try:
+                _ = await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        with patch.object(server, "load_model_in_background", load):
+            async with asyncio.timeout(2):
+                async with server.app.router.lifespan_context(server.app):
+                    _ = await started.wait()
+                    self.assertFalse(stopped.is_set())
+                self.assertTrue(stopped.is_set())
+
     def test_load_model_accepts_stable_audio3_model_without_to_method(self) -> None:
-        server = _load_server_module(device_override="cuda", cuda_available=True)
+        server = _load_server_module(device_override="cpu", cuda_available=True)
         stable_audio_3 = types.ModuleType("stable_audio_3")
-        stable_audio_3.StableAudioModel = _FakeStableAudioModel
-        original_stable_audio_3 = sys.modules.get("stable_audio_3")
-        sys.modules["stable_audio_3"] = stable_audio_3
-        try:
+        with (
+            patch.object(stable_audio_3, "StableAudioModel", _FakeStableAudioModel, create=True),
+            patch.dict(sys.modules, {"stable_audio_3": stable_audio_3}),
+        ):
             loaded_model = server.load_model()
-        finally:
-            if original_stable_audio_3 is None:
-                sys.modules.pop("stable_audio_3", None)
-            else:
-                sys.modules["stable_audio_3"] = original_stable_audio_3
 
         self.assertIs(loaded_model, _FakeStableAudioModel.loaded_model)
 
@@ -220,24 +247,24 @@ class StableAudio3IntegrationTests(unittest.IsolatedAsyncioTestCase):
         saved_shapes: list[tuple[int, ...]] = []
         fake_torchaudio = types.ModuleType("torchaudio")
 
-        def save(output_path, audio, sample_rate, format):
+        def save(output_path: str, audio: _FakeTensorAudio, sample_rate: int, format: str) -> None:
+            self.assertEqual(output_path, str(SERVICE_ROOT / "ignored.wav"))
+            self.assertEqual(sample_rate, 44100)
+            self.assertEqual(format, "wav")
             saved_shapes.append(audio.shape)
             if len(audio.shape) != 2:
                 raise ValueError(f"Expected 2D Tensor, got {len(audio.shape)}D.")
 
-        fake_torchaudio.save = save
-        original_torchaudio = sys.modules.get("torchaudio")
-        sys.modules["torchaudio"] = fake_torchaudio
-        try:
-            server.save_wav(SERVICE_ROOT / "ignored.wav", _FakeTensorAudio((1, 2, 44100)), 44100)
-        finally:
-            if original_torchaudio is None:
-                sys.modules.pop("torchaudio", None)
-            else:
-                sys.modules["torchaudio"] = original_torchaudio
+        with (
+            patch.object(fake_torchaudio, "save", save, create=True),
+            patch.dict(sys.modules, {"torchaudio": fake_torchaudio}),
+        ):
+            # The isolated torch stub deliberately implements the shape operations only.
+            audio = cast("Tensor", cast(object, _FakeTensorAudio((1, 2, 44100))))
+            server.save_wav(SERVICE_ROOT / "ignored.wav", audio, 44100)
 
         self.assertEqual(saved_shapes, [(2, 44100)])
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

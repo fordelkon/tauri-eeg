@@ -73,12 +73,15 @@ export default function Home() {
     '/game-regulation',
     '/music-regulation',
   ].includes(activeItem.path);
+  const isExperiment = isWorkspaceRoute && !isIndependentActivity;
 
   useEffect(() => {
-    if (homeIntroPlayback.shouldPlay(currentUser?.id)) {
+    if (isExperiment) {
+      setShowHomeIntro(false);
+    } else if (homeIntroPlayback.shouldPlay(currentUser?.id)) {
       setShowHomeIntro(true);
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, isExperiment]);
 
   const requestNavigation = useCallback(
     async (path: string) => {
@@ -311,7 +314,7 @@ export default function Home() {
 
       {confirmDialogElement}
 
-      {showHomeIntro ? (
+      {showHomeIntro && !isExperiment ? (
         <Suspense fallback={null}>
           <HomeIntroLogo onComplete={() => setShowHomeIntro(false)} />
         </Suspense>

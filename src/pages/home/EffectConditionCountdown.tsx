@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { scheduleConditionTimer } from './effectConditionTimer';
 import {
   formatCountdown,
   remainingRegulationSeconds,
@@ -18,20 +19,7 @@ type ConditionCountdownProps = {
   silent?: boolean;
 };
 
-/**
- * Self-contained countdown clock of the condition node: the ONLY component on
- * the effect-evaluation page that owns the 500ms wall-clock interval. It
- * reads the clock itself, ticks its own digits, stops polling once the window
- * elapsed (the display is static from there on), and reports expiry upward
- * exactly once so the page can unlock the finish button.
- *
- * Render-cost contract: no parent re-renders on a tick — the page consumes
- * only the one-shot `onElapsed` fact, and because the remaining seconds are
- * integers, identical consecutive readings bail out of the state update, so
- * this subtree re-renders at 1Hz rather than at the 500ms poll cadence. The
- * countdown math stays in the pure `remainingRegulationSeconds` helper; the
- * interval is cleaned up on unmount and StrictMode double-mount safe.
- */
+/** Visible digits stay in this leaf. Hidden stimuli only need the expiry callback. */
 export const ConditionCountdown = memo(function ConditionCountdown({
   compact = false,
   silent = false,
@@ -53,37 +41,16 @@ export const ConditionCountdown = memo(function ConditionCountdown({
 
   const hasReportedElapsedRef = useRef(false);
   useEffect(() => {
-    if (!hasElapsed || hasReportedElapsedRef.current) {
-      return;
-    }
-
-    hasReportedElapsedRef.current = true;
-    onElapsedRef.current();
-  }, [hasElapsed]);
-
-  // The wall-clock tick lives here and nowhere else on the page: polled only
-  // while the window runs and has not yet elapsed, cleaned up on unmount.
-  useEffect(() => {
-    if (hasElapsed) {
-      return undefined;
-    }
-
-    const intervalId = window.setInterval(() => {
-      const next = remainingRegulationSeconds(state, Date.now(), performance.now()) ?? 0;
-      // Identical integer seconds bail out of the state update (no render).
-      setRemainingSeconds(next);
-    }, 500);
-
-    return () => window.clearInterval(intervalId);
-    // Field-scoped deps on purpose: the interval must not restart when
-    // unrelated state fields change, only when the timing inputs move.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    hasElapsed,
-    state.durationMinutes,
-    state.regulationStartedAtMs,
-    state.regulationStartedAtMonotonicMs,
-  ]);
+    return scheduleConditionTimer(
+      state,
+      () => {
+        if (hasReportedElapsedRef.current) return;
+        hasReportedElapsedRef.current = true;
+        onElapsedRef.current();
+      },
+      silent ? undefined : setRemainingSeconds,
+    );
+  }, [state, silent]);
 
   if (silent) return null;
 

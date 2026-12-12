@@ -107,7 +107,13 @@ export const deleteRun = (runId: string, userId?: string) =>
   invoke<ExperimentRun>('experiment_delete', { runId, userId });
 export const associateBdf = (runId: string, userId: string, bdfFiles: string[]) =>
   invoke<ExperimentRun>('experiment_associate_bdf', { runId, userId, bdfFiles });
+export type BdfAudit = {
+  matched: boolean;
+  observed: number;
+  expected: number;
+  message: string;
+};
 export const exportRun = (runId: string, path: string) =>
-  invoke<{ path: string }>('experiment_export', { runId, path });
+  invoke<{ path: string; bdfAudit?: BdfAudit }>('experiment_export', { runId, path });
 export const saveTrial = <T extends { trialId: string }>(runId: string, trial: T) =>
   invoke<T>('experiment_save_trial', { runId, trial });

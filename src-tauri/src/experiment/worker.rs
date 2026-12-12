@@ -324,7 +324,7 @@ impl Worker {
             .lock()
             .map_err(|_| "Database unavailable")?
             .query_row(
-                "SELECT COUNT(*) FROM experiment_events WHERE run_id=?1",
+                "SELECT COALESCE(MAX(sequence),0) FROM experiment_events WHERE run_id=?1",
                 [&input.run_id],
                 |r| r.get(0),
             )

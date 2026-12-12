@@ -1,9 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import Button from '@mui/material/Button';
+import Dialog from '@mui/material/Dialog';
+import DialogTitle from '@mui/material/DialogTitle';
+import DialogContent from '@mui/material/DialogContent';
+import DialogActions from '@mui/material/DialogActions';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useAuth } from '../auth/AuthContext';
 import { describeFriendlyError } from '../ui/friendlyError';
 import { associateBdf, listRuns, type ExperimentRun } from './api';
+import { canAssociateBdf } from './archiveView';
+import RunLogActions from './RunLogActions';
+import { formatRunTimestamp } from '../pages/home/effectHistoryView';
 import styles from './ExperimentArchive.module.css';
 
 type Props = {
@@ -11,12 +18,17 @@ type Props = {
   userId: string;
   onSaved: (run: ExperimentRun) => void;
   disabled?: boolean;
+  onBusyChange?: (active: boolean) => void;
 };
 
-export function BdfAttachment({ run, userId, onSaved, disabled }: Props) {
-  const [busy, setBusy] = useState(false);
+export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: Props) {
+  const [operation, setOperation] = useState<'choose' | 'expected' | 'manual' | null>(null);
+  const [selection, setSelection] = useState<string[]>([]);
   const [error, setError] = useState('');
-  if (run.mode !== 'formal' || ['running', 'active'].includes(run.status)) return null;
+  const titleId = useId();
+  if (!canAssociateBdf(run) || run.userId !== userId) return null;
+  const busy = operation !== null || disabled;
+  const replacing = run.bdfFiles.length > 0;
   const planned = run.expectedRecordingName?.trim();
   const absolute = (p: string) => /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(p);
   const expectedPath = planned && absolute(planned) ? planned : undefined;
@@ -24,37 +36,54 @@ export function BdfAttachment({ run, userId, onSaved, disabled }: Props) {
   const defaultPath = previousPath?.replace(/[^\\/]+$/, '');
   const files = run.bdfFiles.length ? run.bdfFiles : planned ? [planned] : [];
 
-  async function attach(select: boolean) {
+  function movePart(index: number, offset: -1 | 1) {
+    const next = [...selection];
+    const target = index + offset;
+    [next[target], next[index]] = [next[index], next[target]];
+    setSelection(next);
+  }
+
+  async function attach(action: 'choose' | 'expected' | 'manual') {
     if (busy) return;
-    setBusy(true);
+    setOperation(action);
+    onBusyChange?.(true);
     setError('');
     try {
-      const selection = select
-        ? await open({
-            multiple: true,
-            defaultPath,
-            filters: [{ name: 'BioSemi BDF', extensions: ['bdf'] }],
-          })
-        : expectedPath;
-      if (!selection) return;
-      onSaved(
-        await associateBdf(run.runId, userId, Array.isArray(selection) ? selection : [selection]),
-      );
+      if (action === 'choose') {
+        const paths = await open({
+          multiple: true,
+          defaultPath,
+          filters: [{ name: 'BioSemi BDF', extensions: ['bdf'] }],
+        });
+        if (paths) setSelection(Array.isArray(paths) ? paths : [paths]);
+        return;
+      }
+      const paths = action === 'expected' && expectedPath ? [expectedPath] : selection;
+      if (!paths.length) return;
+      setSelection([]);
+      const saved = await associateBdf(run.runId, userId, paths);
+      if (saved.runId !== run.runId || saved.userId !== userId) {
+        throw new Error('返回的记录与当前实验不符，请刷新后核对。');
+      }
+      onSaved(saved);
     } catch (failure) {
       setError(describeFriendlyError(failure, '关联 BDF'));
     } finally {
-      setBusy(false);
+      setOperation(null);
+      onBusyChange?.(false);
     }
   }
   return (
     <section className={styles.attachment} aria-label="BDF 归档">
-      <h3>{run.bdfFiles.length ? '已关联 BDF' : '关联 BDF 文件'}</h3>
-      {!run.bdfFiles.length && <p>先在 ActiView 正常停止保存，再关联本次脑电文件。</p>}
+      <h3 aria-live="polite">
+        {replacing ? `已关联 BDF · ${run.bdfFiles.length} 个文件` : '关联 BDF 文件'}
+      </h3>
+      {!replacing && <p>先在 ActiView 停止保存。如有分卷，请一次选中全部文件。</p>}
       {files.length > 0 && (
         <ul className={styles.fileList}>
           {files.map((path) => (
             <li key={path}>
-              {!run.bdfFiles.length && <span className={styles.expected}>预期文件</span>}
+              {!replacing && <span className={styles.expected}>预期文件</span>}
               {absolute(path) ? (
                 <details className={styles.filePath}>
                   <summary title="展开完整路径">{path.split(/[\\/]/).pop()}</summary>
@@ -68,25 +97,85 @@ export function BdfAttachment({ run, userId, onSaved, disabled }: Props) {
         </ul>
       )}
       <div className={styles.fileActions}>
-        {expectedPath && !run.bdfFiles.length && (
+        {expectedPath && !replacing && (
           <button
             type="button"
             className={styles.primary}
-            disabled={busy || disabled}
-            onClick={() => void attach(false)}
+            disabled={busy}
+            onClick={() => void attach('expected')}
           >
-            核验并关联本次 BDF
+            {operation === 'expected' ? '核验中…' : '核验并关联本次 BDF'}
           </button>
         )}
         <button
           type="button"
-          className={expectedPath || run.bdfFiles.length ? styles.tool : styles.primary}
-          disabled={busy || disabled}
-          onClick={() => void attach(true)}
+          className={expectedPath || replacing ? styles.tool : styles.primary}
+          disabled={busy}
+          onClick={() => void attach('choose')}
         >
-          {run.bdfFiles.length ? '重新选择 BDF 文件' : '选择 BDF 文件'}
+          {operation === 'manual' ? '核验中…' : replacing ? '重新选择 BDF 文件' : '选择 BDF 文件'}
         </button>
       </div>
+      {selection.length > 0 && (
+        <Dialog open onClose={() => setSelection([])} aria-labelledby={titleId}>
+          <DialogTitle id={titleId}>核对本次实验的 BDF 文件</DialogTitle>
+          <DialogContent className={styles.review}>
+            <p>
+              <strong>{run.subjectId}</strong> · {formatRunTimestamp(run.startedAt)} · 编号{' '}
+              {run.runId.slice(0, 8)}
+            </p>
+            {planned && (
+              <p>
+                预期文件 <code>{planned}</code>
+              </p>
+            )}
+            {replacing && (
+              <p className={styles.warning}>
+                将替换原有的 {run.bdfFiles.length} 个文件关联，磁盘文件会保留。
+              </p>
+            )}
+            <p>
+              已选 {selection.length} 个文件，请核对被试和实验编号。
+              {selection.length > 1 && '请按采集顺序排列分卷，导出时会依次核对。'}
+            </p>
+            <ol>
+              {selection.map((path, index) => (
+                <li key={path}>
+                  <code>{path}</code>
+                  {selection.length > 1 && (
+                    <div>
+                      <Button
+                        size="small"
+                        aria-label={`上移第 ${index + 1} 卷`}
+                        disabled={index === 0}
+                        onClick={() => movePart(index, -1)}
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        size="small"
+                        aria-label={`下移第 ${index + 1} 卷`}
+                        disabled={index === selection.length - 1}
+                        onClick={() => movePart(index, 1)}
+                      >
+                        下移
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </DialogContent>
+          <DialogActions>
+            <Button autoFocus onClick={() => setSelection([])}>
+              取消
+            </Button>
+            <Button variant="contained" disabled={busy} onClick={() => void attach('manual')}>
+              {replacing ? '确认替换关联' : '核验并关联'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -99,17 +188,24 @@ export function BdfAttachment({ run, userId, onSaved, disabled }: Props) {
 export function ResultBdfAttachment({ runId }: { runId: string }) {
   const { currentUser } = useAuth();
   const userId = currentUser?.id;
+  return userId ? (
+    <ResultArchive key={JSON.stringify([userId, runId])} runId={runId} userId={userId} />
+  ) : null;
+}
+
+function ResultArchive({ runId, userId }: { runId: string; userId: string }) {
   const [run, setRun] = useState<ExperimentRun | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!userId) return;
     let current = true;
     setError('');
-    void listRuns(userId)
+    void Promise.resolve()
+      .then(() => (current ? listRuns(userId) : []))
       .then((items) => {
         if (!current) return;
-        const item = items.find((item) => item.runId === runId);
+        const item = items.find((item) => item.runId === runId && item.userId === userId);
         if (!item) throw new Error('未找到此账号的实验记录。');
         setRun(item);
       })
@@ -126,7 +222,31 @@ export function ResultBdfAttachment({ runId }: { runId: string }) {
         {error} <Button onClick={() => setAttempt((value) => value + 1)}>重试</Button>
       </p>
     );
-  return run?.runId === runId && userId && run.userId === userId ? (
-    <BdfAttachment run={run} userId={userId} onSaved={setRun} />
-  ) : null;
+  if (!run)
+    return (
+      <p className={styles.empty} role="status">
+        正在读取本次实验记录…
+      </p>
+    );
+  if (!canAssociateBdf(run)) return null;
+  return (
+    <div className={styles.resultArchive}>
+      <BdfAttachment
+        run={run}
+        userId={userId}
+        onSaved={setRun}
+        disabled={busy}
+        onBusyChange={setBusy}
+      />
+      {run.bdfFiles.length > 0 && (
+        <RunLogActions
+          key={JSON.stringify(run.bdfFiles)}
+          run={run}
+          userId={userId}
+          disabled={busy}
+          onBusyChange={setBusy}
+        />
+      )}
+    </div>
+  );
 }

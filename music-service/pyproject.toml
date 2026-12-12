@@ -17,6 +17,9 @@ cu128 = [
     "torchaudio==2.7.1",
 ]
 
+[tool.ruff]
+src = ["."]
+
 [tool.uv]
 package = false
 

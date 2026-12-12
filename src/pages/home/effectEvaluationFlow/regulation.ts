@@ -10,8 +10,8 @@ export function regulationDurationMs(state: EffectEvaluationFlowState): number {
   return state.durationMinutes * 60_000;
 }
 
-/** Seconds left in the regulation window (null before it started). */
-export function remainingRegulationSeconds(
+/** Milliseconds left in the regulation window (null before it started). */
+export function remainingRegulationMs(
   state: EffectEvaluationFlowState,
   nowMs: number,
   monotonicNowMs?: number,
@@ -26,7 +26,16 @@ export function remainingRegulationSeconds(
       ? monotonicNowMs - state.regulationStartedAtMonotonicMs
       : nowMs - state.regulationStartedAtMs,
   );
-  return Math.max(0, Math.ceil((regulationDurationMs(state) - elapsedMs) / 1000));
+  return Math.max(0, regulationDurationMs(state) - elapsedMs);
+}
+
+export function remainingRegulationSeconds(
+  state: EffectEvaluationFlowState,
+  nowMs: number,
+  monotonicNowMs?: number,
+): number | null {
+  const remaining = remainingRegulationMs(state, nowMs, monotonicNowMs);
+  return remaining === null ? null : Math.ceil(remaining / 1000);
 }
 
 /* ------------------------------------------------------------------ */

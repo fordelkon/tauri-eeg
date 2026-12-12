@@ -144,8 +144,8 @@ T0 在诱发视频前填写，打开与提交写入软件日志。70/71 是诱�
 1. **先结束应用流程，再停 ActiView**：在 tauri-eeg 完成或正常中止（后端发 run_end/run_abort），然后 ActiView 点 **Stop** 封口文件头。不点 Stop 文件头记录数保持 `-1`，离线工具可能无法正常打开。
 2. 实验记录 → 刷新记录 → 按 被试 ID / 开始时间 / run_id 找到本次运行，核对模式、状态与实验类型。
 3. **关联 BDF 文件**；ActiView 若拆分多个文件，全部关联。
-4. **导出实验日志**（`manifest.json` + `events.tsv` + `trials.json`），导出在新子目录进行，不覆盖旧导出。
-5. 回读 BDF Status 低 8 位，与 `events.tsv` 中有硬件触发码的事件对照码值、顺序、数量。只核对到 254 不能证明正式事件已保存。
+4. **导出实验日志**，应用在新子目录写入 `manifest.json`、`events.tsv` 和 `trials.json`，不覆盖旧导出。
+5. 已关联 BDF 时，查看 [Status 回读结果](biosemi-operation.md#导出文件和自动切段条件)和 `bdf_audit.json`。符合条件时生成 `bdf_events.tsv` 和 `bdf_windows.tsv`。核对码值、顺序、数量和区间时长。只核对到 254 不能证明正式事件已保存。
 6. 量表与报告的导出入口：
 
 | 导出内容 | 入口 | 格式 |

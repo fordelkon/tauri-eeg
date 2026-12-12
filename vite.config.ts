@@ -2,10 +2,9 @@
 
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { presetUno } from "unocss";
+import { presetWind3 } from "unocss";
 import UnoCSS from "unocss/vite";
 
-// @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
 // Split heavy vendor deps into their own chunks so route code changes don't
@@ -45,7 +44,9 @@ const manualChunks = (id: string): string | undefined => {
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command, isPreview, mode }) => ({
-  plugins: [react(), UnoCSS({ presets: [presetUno()] })],
+  plugins: [react(), UnoCSS({ presets: [presetWind3()] })],
+  // This SPA has one entry. Avoid crawling generated Rust docs under target/.
+  optimizeDeps: { entries: ["index.html"] },
   define: {
     __EXPERIMENT_DEV__: command === "serve" && !isPreview,
     __TAURI_EEG_PROJECT_ROOT__: JSON.stringify(command === "serve" && !isPreview ? process.cwd() : ""),

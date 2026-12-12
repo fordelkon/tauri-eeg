@@ -6,8 +6,8 @@ import { useFirstVideoFrameOnset, type VideoOnsetInfo } from '../ui/videoFrameOn
 import { toPlayableVideoUrl } from '../video/videoRegulationCatalog';
 import {
   VIDEO_LOAD_WATCHDOG_MS,
-  coalesceCountdownTickMs,
-  getTimedPhaseDurationMs,
+  scheduleTrialCountdown,
+  STARTING_HINT_MS,
 } from './paradigmTimeline';
 import { PARADIGM_TRIALS_PER_CLASS } from './types';
 import type { ParadigmTrialPlanItem } from './types';
@@ -55,8 +55,6 @@ type Props = {
   stageNotice?: TrialStageNotice | null;
 };
 
-const COUNTDOWN_TICK_MS = 100;
-
 const stageCopy: Record<Exclude<TrialStagePhase, 'video'>, { title: string; hint: string }> = {
   baseline: {
     hint: '静息放松,减少眨眼与头动',
@@ -85,45 +83,15 @@ export default function TrialStageRenderer({
   onSkipTrial,
   stageNotice,
 }: Props) {
-  const durationMs = getTimedPhaseDurationMs(phase);
-  const [remainingMs, setRemainingMs] = useState(durationMs ?? 0);
-  const completedRef = useRef(false);
-
+  const [remainingSeconds, setRemainingSeconds] = useState(STARTING_HINT_MS / 1000);
+  const completeRef = useRef(onCountdownComplete);
   useEffect(() => {
-    completedRef.current = false;
-
-    if (durationMs === null) {
-      setRemainingMs(0);
-      return undefined;
-    }
-
-    const startedAtMs = Date.now();
-    setRemainingMs(durationMs);
-
-    const interval = window.setInterval(() => {
-      const remaining = durationMs - (Date.now() - startedAtMs);
-      if (remaining <= 0) {
-        window.clearInterval(interval);
-        setRemainingMs(0);
-        if (!completedRef.current) {
-          completedRef.current = true;
-          onCountdownComplete();
-        }
-        return;
-      }
-      // The rendered value only moves once per second; keeping the stored
-      // value on unchanged ceilings lets React bail out of the update, so the
-      // fullscreen portal subtree re-renders at 1 Hz instead of every tick.
-      setRemainingMs((current) => coalesceCountdownTickMs(current, remaining));
-    }, COUNTDOWN_TICK_MS);
-
-    return () => {
-      window.clearInterval(interval);
-    };
-    // The countdown must only restart when the stage itself changes; parent
-    // re-renders (e.g. error banners) must not reset the trial timing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, durationMs]);
+    completeRef.current = onCountdownComplete;
+  }, [onCountdownComplete]);
+  useEffect(() => {
+    if (phase === 'hint') setRemainingSeconds(STARTING_HINT_MS / 1000);
+    return scheduleTrialCountdown(phase, setRemainingSeconds, () => completeRef.current());
+  }, [phase, plan.trialIndex]);
 
   if (phase === 'video') {
     return createPortal(
@@ -148,7 +116,6 @@ export default function TrialStageRenderer({
   }
 
   const copy = stageCopy[phase];
-  const remainingSeconds = Math.ceil(remainingMs / 1000);
   // The hint stage doubles as the "next video coming up" cue with the
   // within-block position, so the subject always knows what is coming.
   const hintText =

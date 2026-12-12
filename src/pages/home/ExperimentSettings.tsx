@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getTriggerStatus, listTriggerPorts, type TriggerPort } from '../../experiment/api';
 import { readExperimentPreferences, writeExperimentPreferences } from '../../experiment/settings';
@@ -14,14 +14,13 @@ import {
 } from '../../experiment/recordingPath';
 import type { ParadigmSessionKind } from '../../paradigm/types';
 import PreparationReview from './PreparationReview';
+import PreparationNavigation from './PreparationNavigation';
 import PreparationMaterials from './PreparationMaterials';
 import PreparationConnection from './PreparationConnection';
 import RecordingPathControl from './RecordingPathControl';
 import { isTauriAvailable } from '../../ui/tauriEnvironment';
 import { describeFriendlyError } from '../../ui/friendlyError';
-import ExperimentRunHistory from '../../experiment/ExperimentRunHistory';
-import FolderOpenRoundedIcon from '@mui/icons-material/FolderOpenRounded';
-import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import PreparationArchive from './PreparationArchive';
 import ParadigmSessionPanel from '../../paradigm/ParadigmSessionPanel';
 import { createEffectEvaluationFlowState, readFlowStateFromStorage } from './effectEvaluationFlow';
 import { prepareEffectHandoff, type EffectPreparationDraft } from './effectPreparationHandoff';
@@ -31,7 +30,7 @@ import guide from './ExperimentPreparation.module.css';
 
 import { emptyStatus, getPreparationInstructions, steps } from './experimentPreparationSteps';
 import { usePublishWorkspaceCommands } from '../../agent/workspaceCommands';
-import { getPreparationCommands } from './preparationCommands';
+import { getParadigmProgressCommand, getPreparationCommands } from './preparationCommands';
 import { useParadigmSessionStatus } from '../../paradigm/paradigmSessionStatus';
 
 export default function ExperimentSettings() {
@@ -82,6 +81,7 @@ export default function ExperimentSettings() {
     preferences.recordingPlanKey === planKey ? preferences.expectedRecordingName : '';
   const confirmed = Boolean(preparedPath && preferences.externalRecordingConfirmed);
   const readiness = getPreparationReadiness({
+    subjectId: plan.subjectId,
     mode: preferences.mode,
     desktop,
     connected: status.connected,
@@ -90,12 +90,16 @@ export default function ExperimentSettings() {
     externalRecordingConfirmed: confirmed,
     activeRunId: status.activeRunId,
   });
-  const subjectMissing = !plan.subjectId;
-  const canEnter = readiness.canEnter && !subjectMissing;
+  const subjectMissing = readiness.steps.plan === 'pending';
+  const { canEnter } = readiness;
   const current = steps[step];
   const paradigm = useParadigmSessionStatus();
+  const initialChecks = useRef({ ports: true, library: true });
 
   const perform = async (key: string, context: string, action: () => Promise<void>) => {
+    if (key === 'refresh' || key === 'connect' || key === 'test')
+      initialChecks.current.ports = false;
+    if (key === 'validateLibrary') initialChecks.current.library = false;
     setBusyKey(key);
     setError('');
     setNotice('');
@@ -107,8 +111,9 @@ export default function ExperimentSettings() {
       setBusyKey('');
     }
   };
-  const refresh = async () => {
+  const refresh = useCallback(async (isCurrent: () => boolean = () => true) => {
     const [nextStatus, nextPorts] = await Promise.all([getTriggerStatus(), listTriggerPorts()]);
+    if (!isCurrent()) return;
     setStatus(nextStatus);
     setPorts(nextPorts);
     setPort(
@@ -120,40 +125,35 @@ export default function ExperimentSettings() {
             // are paired-earphone SPP ports that open but reject every write.
             nextPorts.find((item) => item.kind !== 'bluetooth')?.portName || ''),
     );
-  };
+  }, []);
   useEffect(() => {
     if (!desktop) return;
     let mounted = true;
-    void Promise.all([getTriggerStatus(), listTriggerPorts()])
-      .then(([nextStatus, nextPorts]) => {
-        if (!mounted) return;
-        setStatus(nextStatus);
-        setPorts(nextPorts);
-        setPort(
-          nextStatus.portName ||
-            nextPorts.find((item) => item.kind !== 'bluetooth')?.portName ||
-            '',
-        );
-      })
-      .catch((failure) => {
-        if (mounted) setError(describeFriendlyError(failure, '读取触发盒状态'));
+    // A discarded StrictMode mount must not start a second device or disk scan.
+    queueMicrotask(() => {
+      if (!mounted) return;
+      const portsCurrent = () => mounted && initialChecks.current.ports;
+      const libraryCurrent = () => mounted && initialChecks.current.library;
+      void refresh(portsCurrent).catch((failure) => {
+        if (portsCurrent()) setError(describeFriendlyError(failure, '读取触发盒状态'));
       });
-    const storedLibrary = readStoredLibraryRootPath();
-    if (storedLibrary)
-      void loadParadigmVideoLibrary(storedLibrary)
-        .then((loaded) => {
-          if (mounted) {
-            setValidatedLibrary(loaded.valid ? storedLibrary : '');
-            setLibrarySummary(loaded.valid ? '已检查保存的素材库。' : '素材库需要重新验证。');
-          }
-        })
-        .catch(() => {
-          if (mounted) setLibrarySummary('素材库需要重新验证。');
-        });
+      const storedLibrary = readStoredLibraryRootPath();
+      if (storedLibrary)
+        void loadParadigmVideoLibrary(storedLibrary)
+          .then((loaded) => {
+            if (libraryCurrent()) {
+              setValidatedLibrary(loaded.valid ? storedLibrary : '');
+              setLibrarySummary(loaded.valid ? '已检查保存的素材库。' : '素材库需要重新验证。');
+            }
+          })
+          .catch(() => {
+            if (libraryCurrent()) setLibrarySummary('素材库需要重新验证。');
+          });
+    });
     return () => {
       mounted = false;
     };
-  }, [desktop]);
+  }, [desktop, refresh]);
   const savePreferences = (next: typeof preferences) => {
     try {
       setPreferences(writeExperimentPreferences(next));
@@ -233,21 +233,9 @@ export default function ExperimentSettings() {
           busy,
           formal,
           destinationLabel,
-          blockers: [...(subjectMissing ? ['请填写被试 ID。'] : []), ...readiness.blockers],
+          blockers: readiness.blockers,
         })
-      : [
-          {
-            label: '查看范式进度',
-            guidance: true,
-            aliases: ['下一步', '继续', '开始实验'],
-            run: () =>
-              paradigm.active
-                ? `当前为第 ${paradigm.trialIndex} / ${paradigm.totalTrials} 个试次，请跟随范式页面提示。`
-                : paradigm.phase === 'finished'
-                  ? '本次范式已完成，可在页面查看结果。'
-                  : '请在范式页面核对素材和运行模式，按页面提示继续。',
-          },
-        ],
+      : [getParadigmProgressCommand(paradigm)],
   );
 
   if (stage === 'paradigm')
@@ -265,20 +253,21 @@ export default function ExperimentSettings() {
         <p className={styles.lede}>
           个人校准使用平静视频；独立诱发使用三类情绪视频。音乐或视频调控的前后测请使用效果评价。
         </p>
-        <p className={styles.environmentNotice}>
-          {formal ? '正式实验期间，请保持 ActiView 连续保存 BDF。' : '排练将保存操作记录。'}
-        </p>
+        {paradigm.phase !== 'finished' && (
+          <p className={styles.environmentNotice}>
+            {formal ? '正式实验期间，请保持 ActiView 连续保存 BDF。' : '排练将保存操作记录。'}
+          </p>
+        )}
         <ParadigmSessionPanel preparedSubjectId={plan.subjectId} preparedKind={paradigmKind} />
         <button
           type="button"
           className={`${styles.backButton} ${styles.ghostButton}`}
+          disabled={paradigm.active}
           onClick={() => {
             setStage('settings');
             goToStep(4);
             setPreferences(readExperimentPreferences());
-            void refresh().catch((failure) =>
-              setError(describeFriendlyError(failure, '读取触发盒状态')),
-            );
+            void perform('refresh', '读取触发盒状态', refresh);
           }}
         >
           返回实验设置
@@ -316,24 +305,7 @@ export default function ExperimentSettings() {
         </p>
       )}
       <div className={guide.layout}>
-        <nav className={guide.steps} aria-label="实验准备步骤">
-          {steps.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`${guide.stepButton} ${index === step ? guide.currentStep : ''}`}
-              aria-current={index === step ? 'step' : undefined}
-              disabled={busy}
-              onClick={() => goToStep(index)}
-            >
-              <span className={guide.stepNumber}>{String(index + 1).padStart(2, '0')}</span>
-              <span>{item.title}</span>
-            </button>
-          ))}
-          <p className={guide.railNote}>
-            每次实验都需重新确认 BDF 保存。实验模式只在当前窗口生效。
-          </p>
-        </nav>
+        <PreparationNavigation {...{ step, busy, readiness, goToStep }} />
         <div className={guide.content}>
           <section
             className={`${styles.section} ${guide.stepPanel}`}
@@ -342,7 +314,9 @@ export default function ExperimentSettings() {
             <div className={guide.panelHeader}>
               <div>
                 <p className={styles.eyebrow}>第 {step + 1} 步 / 共 5 步</p>
-                <h2 id="preparation-title">{current.title}</h2>
+                <h2 id="preparation-title" tabIndex={-1}>
+                  {current.title}
+                </h2>
               </div>
               <span className={guide.software}>{current.software}</span>
               {step < 4 && (
@@ -400,7 +374,10 @@ export default function ExperimentSettings() {
                   locked,
                   desktop,
                   library,
-                  setLibrary,
+                  setLibrary: (path: string) => {
+                    initialChecks.current.library = false;
+                    setLibrary(path);
+                  },
                   librarySummary,
                   setLibrarySummary,
                   setValidatedLibrary,
@@ -462,12 +439,8 @@ export default function ExperimentSettings() {
                   effectDraft,
                   formal,
                   status,
-                  validatedLibrary,
-                  library,
-                  confirmed,
                   preferences,
-                  canEnter,
-                  subjectMissing,
+                  busy,
                   readiness,
                   goToStep,
                 }}
@@ -515,31 +488,7 @@ export default function ExperimentSettings() {
           </aside>
         </div>
       </div>
-      <details
-        className={guide.afterExperiment}
-        onToggle={(event) => {
-          const archive = event.currentTarget;
-          const workspace = archive.closest('#workspace-content');
-          if (
-            event.target === archive &&
-            archive.open &&
-            workspace &&
-            archive.getBoundingClientRect().bottom > workspace.getBoundingClientRect().bottom
-          ) {
-            archive.scrollIntoView({ block: 'start' });
-          }
-        }}
-      >
-        <summary>
-          <FolderOpenRoundedIcon aria-hidden="true" fontSize="small" />
-          <span>
-            <strong>实验归档</strong>
-            <span>关联 BDF 与导出日志</span>
-          </span>
-          <ExpandMoreRoundedIcon aria-hidden="true" fontSize="small" />
-        </summary>
-        <ExperimentRunHistory />
-      </details>
+      <PreparationArchive />
     </section>
   );
 }

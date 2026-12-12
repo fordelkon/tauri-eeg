@@ -14,7 +14,6 @@ import {
   EFFECT_FLOW_STEP_COUNT,
   EFFECT_METHOD_OPTIONS,
   formatCountdown,
-  remainingRegulationSeconds,
   type EffectFlowStep,
 } from './effectEvaluationFlow';
 import { describeEventLogStatus } from './effectPipeline';
@@ -54,10 +53,8 @@ export default function EffectEvaluation() {
   const isScaleDialogOpen =
     measurementKey !== null && !state.interrupted && dismissedMeasurement !== measurementKey;
   const {
-    inductionRetryCount,
     inductionVideoFailed,
     isInductionPlaying,
-    retryInductionVideo,
     setInductionVideoFailed,
     startInductionPlayback,
   } = useInductionPlayback(state.step);
@@ -129,7 +126,9 @@ export default function EffectEvaluation() {
     if (!canUseRehearsalTools(state.runMode) || finishMode.mode !== 'requires-skip') {
       return;
     }
-    const remainingAtConfirm = remainingRegulationSeconds(state, Date.now()) ?? 0;
+    const current = flow.regulationFinishMode();
+    if (current.mode !== 'requires-skip') return;
+    const remainingAtConfirm = current.remainingSeconds;
 
     void confirm({
       title: `跳过剩余${windowNoun}时长？`,
@@ -216,6 +215,14 @@ export default function EffectEvaluation() {
   );
 
   const renderStageBody = (step: EffectFlowStep): ReactNode => {
+    if (state.interrupted) {
+      return (
+        <Alert severity="error">
+          {flow.actionError || '本次实验已中断。'} 请重置流程，检查设备和素材后重新开始。
+          {state.runMode === 'formal' && '请保留本次 BDF，下一次实验需新建文件。'}
+        </Alert>
+      );
+    }
     switch (step) {
       case 0:
         return <SetupStepPanel />;
@@ -228,10 +235,8 @@ export default function EffectEvaluation() {
             eventLogUnavailableHint={eventLogUnavailableHint}
             isInductionPlaying={isInductionPlaying}
             inductionVideoFailed={inductionVideoFailed}
-            inductionRetryCount={inductionRetryCount}
             onBeginInduction={handleBeginInduction}
             onResetFlow={handleResetFlow}
-            onRetryInductionVideo={retryInductionVideo}
             onVideoError={handleInductionVideoError}
           />
         );
@@ -321,7 +326,9 @@ export default function EffectEvaluation() {
               <span className={styles.configChip}>被试 {state.subjectId.trim() || '未填写'}</span>
               <span className={styles.configChip}>时长 {state.durationMinutes} 分钟</span>
               <span className={styles.configChip}>
-                {!__EXPERIMENT_DEV__ || state.runMode === 'formal' ? '正式实验' : '排练，不发送硬件标记'}
+                {!__EXPERIMENT_DEV__ || state.runMode === 'formal'
+                  ? '正式实验'
+                  : '排练，不发送硬件标记'}
                 {state.runId ? ` · ${state.runId.slice(0, 8)}` : ''}
               </span>
               {state.eventLogStatus !== 'not-started' ? (
@@ -411,7 +418,9 @@ export default function EffectEvaluation() {
             </p>
             {/* While the condition window runs the countdown digits are the
                 headline — the title/hint step aside. */}
-            {!isWindowRunning ? (
+            {state.interrupted ? (
+              <h2 className={styles.stageTitle}>实验已中断</h2>
+            ) : !isWindowRunning ? (
               <>
                 <h2 className={styles.stageTitle}>{currentNode.stageTitle}</h2>
                 <p className={styles.stageHint}>{currentNode.stageHint}</p>
@@ -431,7 +440,12 @@ export default function EffectEvaluation() {
               kept/discarded either way). */}
           {state.step > 0 ? (
             <div className={styles.stageFooterRow}>
-              <button type="button" className={styles.secondaryAction} onClick={handleResetFlow}>
+              <button
+                type="button"
+                disabled={flow.isStartingRun || flow.isSavingScale}
+                className={styles.secondaryAction}
+                onClick={handleResetFlow}
+              >
                 {state.step === 5 ? '完成本次评价，开始下一次' : '重置流程'}
               </button>
             </div>

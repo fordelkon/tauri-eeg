@@ -30,11 +30,11 @@ class LmStudioClientTests(unittest.TestCase):
             settings = load_lm_studio_settings()
         finally:
             if original_base is None:
-                os.environ.pop("LM_STUDIO_BASE_URL", None)
+                _ = os.environ.pop("LM_STUDIO_BASE_URL", None)
             else:
                 os.environ["LM_STUDIO_BASE_URL"] = original_base
             if original_model is None:
-                os.environ.pop("LM_STUDIO_MODEL", None)
+                _ = os.environ.pop("LM_STUDIO_MODEL", None)
             else:
                 os.environ["LM_STUDIO_MODEL"] = original_model
 
@@ -55,7 +55,7 @@ class LmStudioClientTests(unittest.TestCase):
         self.assertIsNone(result.value)
 
     def test_rejects_invalid_model_json(self) -> None:
-        def fake_post(*args, **kwargs):
+        def fake_post(*_args: object, **_kwargs: object):
             class Response:
                 def raise_for_status(self) -> None:
                     return None
@@ -76,10 +76,10 @@ class LmStudioClientTests(unittest.TestCase):
         self.assertIsNone(result.value)
 
     def test_uses_lm_studio_supported_text_response_format(self) -> None:
-        captured_body = {}
+        captured_body: dict[str, object] = {}
 
-        def fake_post(*args, **kwargs):
-            captured_body.update(kwargs["json"])
+        def fake_post(_url: str, *, json: dict[str, object], **_kwargs: object):
+            captured_body.update(json)
 
             class Response:
                 def raise_for_status(self) -> None:
@@ -108,12 +108,33 @@ class LmStudioClientTests(unittest.TestCase):
         self.assertTrue(result.available)
         self.assertEqual(captured_body["response_format"], {"type": "text"})
 
-    def test_uses_longer_default_timeout_for_reasoning_models(self) -> None:
-        captured_timeout = None
+    def test_rejects_missing_or_invalid_message_content(self) -> None:
+        class Response:
+            def raise_for_status(self) -> None:
+                return None
 
-        def fake_post(*args, **kwargs):
+            def json(self) -> object:
+                return {"choices": [choice]}
+
+        def fake_post(*_args: object, **_kwargs: object) -> Response:
+            return Response()
+
+        for choice in (
+            {"message": None},
+            {"message": {"content": ["invalid"]}},
+            {"message": {"content": '[{"action":"no_op"}]'}},
+        ):
+            with self.subTest(choice=choice):
+                result = complete_json_with_lm_studio([], _PlannerOutput, post=fake_post)
+                self.assertFalse(result.available)
+                self.assertIsNone(result.value)
+
+    def test_uses_longer_default_timeout_for_reasoning_models(self) -> None:
+        captured_timeout: float | None = None
+
+        def fake_post(_url: str, *, timeout: float, **_kwargs: object):
             nonlocal captured_timeout
-            captured_timeout = kwargs["timeout"]
+            captured_timeout = timeout
 
             class Response:
                 def raise_for_status(self) -> None:
@@ -132,7 +153,7 @@ class LmStudioClientTests(unittest.TestCase):
 
             return Response()
 
-        complete_json_with_lm_studio(
+        _ = complete_json_with_lm_studio(
             [{"role": "user", "content": "hello"}],
             _PlannerOutput,
             settings=LmStudioSettings(),
@@ -142,7 +163,7 @@ class LmStudioClientTests(unittest.TestCase):
         self.assertEqual(captured_timeout, 30.0)
 
     def test_reads_json_from_reasoning_content_when_message_content_is_empty(self) -> None:
-        def fake_post(*args, **kwargs):
+        def fake_post(*_args: object, **_kwargs: object):
             class Response:
                 def raise_for_status(self) -> None:
                     return None
@@ -172,14 +193,14 @@ class LmStudioClientTests(unittest.TestCase):
         self.assertEqual(result.value.action if result.value else None, "no_op")
 
     def test_streams_lm_studio_deltas_before_parsing_final_json(self) -> None:
-        captured_body = {}
+        captured_body: dict[str, object] = {}
         deltas: list[str] = []
 
         class FakeStreamResponse:
             def __enter__(self):
                 return self
 
-            def __exit__(self, exc_type, exc, traceback) -> None:
+            def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
                 return None
 
             def raise_for_status(self) -> None:
@@ -191,8 +212,8 @@ class LmStudioClientTests(unittest.TestCase):
                 yield 'data: {"choices":[{"delta":{"content":"\\"no_op\\"}"}}]}'
                 yield "data: [DONE]"
 
-        def fake_stream(method, url, **kwargs):
-            captured_body.update(kwargs["json"])
+        def fake_stream(_method: str, _url: str, *, json: dict[str, object], **_kwargs: object):
+            captured_body.update(json)
             return FakeStreamResponse()
 
         result = complete_json_with_lm_studio(
@@ -210,4 +231,4 @@ class LmStudioClientTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

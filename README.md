@@ -157,6 +157,8 @@ pnpm tauri build
 
 ## 📊 离线数据分析
 
+[从 BDF 切段倒推诱发、视频和音乐调控设计](docs/eeg-acquisition-study.md)整理了现行采集单位、多轮与多素材试点、量表位置、Trigger 版本和数据划分建议。多段播放方案尚未启用。
+
 ### Trigger 链路测试与正式 EEG 采集
 
 Trigger 链路测试验证“应用 → 触发盒 → BioSemi → BDF Status”的事件是否保存。可按 [BioSemi 操作说明](docs/biosemi-operation.md)进行空载测试，也可运行完整流程测试。测试时使用发送 Trigger 的模式，排练模式不发送流程硬件事件。测试记录应注明用途，与正式被试数据分开保存。
@@ -174,7 +176,7 @@ BDF 事件时间只表示硬件标记在采样时间轴上的位置。屏幕亮�
 
 ### 用 MNE 读取 BDF 并核对事件
 
-见操作规程中的 [MNE 读取与事件核对示例](docs/biosemi-operation.md#用-mne-读取-bdf-并核对事件)。
+关联 BDF 后点击「导出实验日志」会只读回查 Status。通过核对的完整正式运行会额外导出采样点和区间。详见[文件与核对规则](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)和 [MNE 读取与事件核对示例](docs/biosemi-operation.md#用-mne-读取-bdf-并核对事件)。
 
 ### 按实验条件核对事件序列
 

@@ -10,6 +10,9 @@ export type VideoOnsetInfo = {
    * frame could be observed and the onset is the `playing` fallback itself.
    */
   deltaMs: number | null;
+  /** Includes the actual fallback wait. Never backdate a late trigger to playing. */
+  observedAfterPlayingMs?: number;
+  fallbackReason?: 'unsupported' | 'timeout';
 };
 
 /** Fallback delay before treating `playing` itself as the onset when no frame arrives. */
@@ -59,17 +62,33 @@ export function armFirstVideoFrameOnset(
     fire(onset);
   };
   if (typeof frameCapable.requestVideoFrameCallback !== 'function') {
-    emit({ source: 'playing_fallback', deltaMs: null });
+    emit({
+      source: 'playing_fallback',
+      deltaMs: null,
+      observedAfterPlayingMs: 0,
+      fallbackReason: 'unsupported',
+    });
     return () => {};
   }
   const handle = frameCapable.requestVideoFrameCallback((now) => {
     emit({
       source: 'video_frame',
       deltaMs: Math.max(0, Math.round(now - playingAt)),
+      observedAfterPlayingMs: Math.max(0, performance.now() - playingAt),
     });
   });
-  cancelTimeout = scheduleTimeout(() => emit({ source: 'playing_fallback', deltaMs: null }), timeoutMs);
+  cancelTimeout = scheduleTimeout(() => {
+    if (fired) return;
+    frameCapable.cancelVideoFrameCallback?.(handle);
+    emit({
+      source: 'playing_fallback',
+      deltaMs: null,
+      observedAfterPlayingMs: performance.now() - playingAt,
+      fallbackReason: 'timeout',
+    });
+  }, timeoutMs);
   return () => {
+    fired = true;
     cancelTimeout?.();
     frameCapable.cancelVideoFrameCallback?.(handle);
   };

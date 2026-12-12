@@ -42,10 +42,8 @@ export type InductionStepPanelProps = {
   eventLogUnavailableHint: ReactNode;
   isInductionPlaying: boolean;
   inductionVideoFailed: boolean;
-  inductionRetryCount: number;
   onBeginInduction: () => void;
   onResetFlow: () => void | Promise<void>;
-  onRetryInductionVideo: () => void;
   onVideoError: () => void;
 };
 
@@ -54,10 +52,8 @@ export function InductionStepPanel({
   eventLogUnavailableHint,
   isInductionPlaying,
   inductionVideoFailed,
-  inductionRetryCount,
   onBeginInduction,
   onResetFlow,
-  onRetryInductionVideo,
   onVideoError,
 }: InductionStepPanelProps) {
   const status = flow.inductionStatus;
@@ -75,7 +71,9 @@ export function InductionStepPanel({
       ) : null}
 
       {flow.isInductionPoolLoading ? (
-        <p className={`${styles.panelHint} ${styles.loadingHint}`}>正在加载诱发素材库…</p>
+        <p className={`${styles.panelHint} ${styles.loadingHint}`} role="status">
+          正在检查本次实验素材…
+        </p>
       ) : status.kind === 'blocked' ? (
         <>
           <Alert severity="warning">{status.copy}</Alert>
@@ -85,29 +83,12 @@ export function InductionStepPanel({
               className={styles.secondaryAction}
               onClick={() => navigate('/experiment-settings')}
             >
-              前往 实验设置页处理素材库
+              返回实验设置
             </button>
           </div>
         </>
-      ) : inductionVideoFailed && status.kind === 'ready' ? (
-        <>
-          <Alert severity="error">
-            诱发素材加载失败（文件可能已被移动或损坏），播放已中断。可重试加载；
-            若素材库文件已缺失，请先到 实验设置页补齐素材库，或重置流程返回设置步。
-          </Alert>
-          <div className={styles.stageSecondaryRow}>
-            <button
-              type="button"
-              className={styles.secondaryAction}
-              onClick={onRetryInductionVideo}
-            >
-              重试加载素材
-            </button>
-            <button type="button" className={styles.secondaryAction} onClick={onResetFlow}>
-              重置并返回设置步
-            </button>
-          </div>
-        </>
+      ) : inductionVideoFailed ? (
+        <Alert severity="error">诱发视频播放失败，正在中止本次实验。请检查素材后重新准备。</Alert>
       ) : status.kind === 'ready' && !state.preInductionRecordId ? (
         <div className={styles.stagePrimaryRow}>
           <Button
@@ -139,7 +120,6 @@ export function InductionStepPanel({
           onExit={onResetFlow}
           onReset={() => void flow.resetFlow()}
           onStartPlayback={onBeginInduction}
-          retryCount={inductionRetryCount}
         />
       ) : null}
     </section>
@@ -279,7 +259,7 @@ export function ConditionStepPanel({
 
       {isMusic ? (
         <EffectRegulationPlayer
-          method="music"
+          tracks={flow.musicTracks}
           remainingSeconds={isWindowElapsed ? 0 : null}
           interrupted={state.interrupted}
           onPlaying={flow.beginRegulation}
@@ -305,7 +285,7 @@ export function ConditionStepPanel({
           state={state}
           windowNoun={windowNoun}
         />
-      ) : !isStarted ? (
+      ) : !isStarted && !isMusic ? (
         <>
           {requiresVideoPool && flow.isRegulationPoolLoading ? (
             <p className={`${styles.panelHint} ${styles.loadingHint}`}>正在加载视频…</p>
@@ -328,10 +308,10 @@ export function ConditionStepPanel({
                 <Button
                   className={styles.primaryCta}
                   variant="contained"
-                  disabled={state.interrupted || isMusic}
+                  disabled={state.interrupted}
                   onClick={beginCondition}
                 >
-                  {requiresVideoPool ? '进入全屏准备' : isNaturalRecovery ? '开始静息' : '开始调控'}
+                  {requiresVideoPool ? '进入全屏准备' : '开始静息'}
                 </Button>
               </div>
               <p className={styles.panelHint}>
@@ -345,7 +325,7 @@ export function ConditionStepPanel({
             </>
           )}
         </>
-      ) : !state.interrupted ? (
+      ) : isStarted && !state.interrupted ? (
         <>
           <ConditionCountdown state={state} windowNoun={windowNoun} onElapsed={onWindowElapsed} />
           {skippedCopy ? <Alert severity="warning">{skippedCopy}</Alert> : null}

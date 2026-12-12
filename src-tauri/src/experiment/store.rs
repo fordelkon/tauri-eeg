@@ -5,6 +5,7 @@ use serde::{de::DeserializeOwned, Serialize};
 pub fn init(conn: &Connection) -> Result<(), String> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS experiment_runs (run_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS experiment_events (event_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, sequence INTEGER NOT NULL, phase_id TEXT NOT NULL, event TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(run_id,phase_id,event));
+        CREATE INDEX IF NOT EXISTS experiment_events_run_sequence ON experiment_events(run_id,sequence);
         CREATE TABLE IF NOT EXISTS experiment_trials (trial_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS experiment_scales (record_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, measurement_time TEXT NOT NULL);")
         .map_err(|e| e.to_string())?;

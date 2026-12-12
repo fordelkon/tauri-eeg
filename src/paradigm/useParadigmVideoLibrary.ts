@@ -1,26 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { buildParadigmQueue } from './paradigmApi';
+import { prepareQueuePreview, type QueuePreview } from './paradigmQueuePreview';
 import { useMaterialLibraryLoader } from './useMaterialLibrary';
 import { readStoredLibraryRootPath, writeStoredLibraryRootPath } from './paradigmStorage';
 import { toLibraryErrorMessage } from './paradigmSessionKinds';
 import type {
   ParadigmEmotion,
   ParadigmSessionKind,
-  ParadigmTrialPlanItem,
   ParadigmVideoEntry,
+  ParadigmVideoLibrary,
 } from './types';
 const QUEUE_PREVIEW_DEBOUNCE_MS = 300;
 type QueuePreviewInputs = {
-  rootPath: string;
+  library: ParadigmVideoLibrary;
   sessionRunId: string;
   sessionKind: ParadigmSessionKind;
+  attempt: number;
 };
 export function useParadigmVideoLibrary(options: {
   sessionKind: ParadigmSessionKind;
   sessionRunId: string;
 }) {
-  const { sessionKind, sessionRunId } = options;
+  const { sessionKind } = options;
+  const sessionRunId = options.sessionRunId.trim();
   const { loader, state: libraryState } = useMaterialLibraryLoader();
   const library =
     libraryState.kind === 'ready' || libraryState.kind === 'invalid' ? libraryState.library : null;
@@ -28,25 +31,32 @@ export function useParadigmVideoLibrary(options: {
   const [choosingLibrary, setChoosingLibrary] = useState(false);
   const loadingLibrary = choosingLibrary || libraryState.kind === 'loading';
   const selectionGeneration = useRef(0);
-  const [queuePreview, setQueuePreview] = useState<ParadigmTrialPlanItem[] | null>(null);
-  const queuePreviewInputsRef = useRef<QueuePreviewInputs | null>(null);
-  const [queueError, setQueueError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    request: QueuePreviewInputs;
+    preview: QueuePreview | null;
+    error: string | null;
+  } | null>(null);
   const [previewVideo, setPreviewVideo] = useState<{
     emotion: ParadigmEmotion;
     entry: ParadigmVideoEntry;
   } | null>(null);
 
-  const selectedVideoIds = useMemo(
-    () => new Set((queuePreview ?? []).map((item) => item.videoId)),
-    [queuePreview],
+  // Invalidate both badges and start data synchronously, including a
+  // rescan of the very same directory. A cancelled picker keeps its scan.
+  const request = useMemo(
+    () => (library?.valid && sessionRunId ? { library, sessionRunId, sessionKind, attempt } : null),
+    [library, sessionRunId, sessionKind, attempt],
   );
+  const current = result?.request === request ? result : null;
   useEffect(() => {
     const storedRootPath = readStoredLibraryRootPath();
     if (storedRootPath) {
       void loader.load(storedRootPath).then((result) => {
         if (result?.kind === 'invalid') {
           writeStoredLibraryRootPath('');
-          void loader.load('');
+        } else if (result?.kind === 'failed') {
+          setLibraryError(toLibraryErrorMessage(result.error));
         }
       });
     }
@@ -57,26 +67,23 @@ export function useParadigmVideoLibrary(options: {
     };
   }, [loader]);
   useEffect(() => {
-    if (loadingLibrary || !library?.valid || !sessionRunId.trim()) {
+    if (!request) {
       return;
     }
 
     let disposed = false;
     const timer = window.setTimeout(() => {
-      buildParadigmQueue(library.rootPath, sessionRunId.trim(), sessionKind)
+      const { library, sessionRunId, sessionKind } = request;
+      buildParadigmQueue(library.rootPath, sessionRunId, sessionKind)
         .then((queue) => {
           if (!disposed) {
-            queuePreviewInputsRef.current = {
-              rootPath: library.rootPath,
-              sessionRunId: sessionRunId.trim(),
-              sessionKind,
-            };
-            setQueuePreview(queue);
+            const preview = prepareQueuePreview(library, sessionKind, queue);
+            setResult({ request, preview, error: null });
           }
         })
         .catch((error) => {
           if (!disposed) {
-            setQueueError(toLibraryErrorMessage(error));
+            setResult({ request, preview: null, error: toLibraryErrorMessage(error) });
           }
         });
     }, QUEUE_PREVIEW_DEBOUNCE_MS);
@@ -85,19 +92,13 @@ export function useParadigmVideoLibrary(options: {
       disposed = true;
       window.clearTimeout(timer);
     };
-  }, [library, loadingLibrary, sessionRunId, sessionKind]);
-  const clearQueuePreview = useCallback(() => {
-    queuePreviewInputsRef.current = null;
-    setQueuePreview(null);
-  }, []);
+  }, [request]);
 
   const chooseLibraryRoot = useCallback(async () => {
     const selection = ++selectionGeneration.current;
     loader.cancel();
     setChoosingLibrary(true);
     setLibraryError(null);
-    clearQueuePreview();
-    setQueueError(null);
     setPreviewVideo(null);
 
     try {
@@ -116,9 +117,7 @@ export function useParadigmVideoLibrary(options: {
       if (result.kind === 'ready' || result.kind === 'invalid') {
         writeStoredLibraryRootPath(result.kind === 'ready' ? selected : '');
       }
-      if (result.kind === 'invalid') {
-        setLibraryError('视频库校验未通过,请根据提示调整目录内容。');
-      } else if (result.kind === 'failed') {
+      if (result.kind === 'failed') {
         setLibraryError(toLibraryErrorMessage(result.error));
       }
     } catch (error) {
@@ -126,21 +125,17 @@ export function useParadigmVideoLibrary(options: {
     } finally {
       if (selection === selectionGeneration.current) setChoosingLibrary(false);
     }
-  }, [clearQueuePreview, loader]);
+  }, [loader]);
 
   return {
     chooseLibraryRoot,
-    clearQueuePreview,
     library,
     libraryError,
     loadingLibrary,
     previewVideo,
-    queueError,
-    queuePreview,
-    queuePreviewInputsRef,
-    selectedVideoIds,
-    setLibraryError,
+    queueError: current?.error,
+    queuePreview: current?.preview,
+    retryQueue: () => setAttempt((value) => value + 1),
     setPreviewVideo,
-    setQueueError,
   };
 }

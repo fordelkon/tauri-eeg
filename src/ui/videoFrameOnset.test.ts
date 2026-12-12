@@ -74,7 +74,15 @@ describe('armFirstVideoFrameOnset', () => {
     expect(scheduled).toHaveLength(1);
     expect(scheduled[0].ms).toBe(VIDEO_ONSET_FRAME_TIMEOUT_MS);
     scheduled[0].handler();
-    expect(onsets).toEqual([{ source: 'playing_fallback', deltaMs: null }]);
+    expect(onsets).toEqual([
+      {
+        source: 'playing_fallback',
+        deltaMs: null,
+        observedAfterPlayingMs: expect.any(Number),
+        fallbackReason: 'timeout',
+      },
+    ]);
+    expect(video.isCancelled()).toBe(true);
     // A frame presented after the fallback must not overwrite the mark.
     video.presentFrame(performance.now());
     expect(onsets).toHaveLength(1);
@@ -85,7 +93,14 @@ describe('armFirstVideoFrameOnset', () => {
     const { scheduled, scheduleTimeout } = fakeScheduler();
     const video = {} as HTMLVideoElement;
     armFirstVideoFrameOnset(video, fire, 500, scheduleTimeout);
-    expect(onsets).toEqual([{ source: 'playing_fallback', deltaMs: null }]);
+    expect(onsets).toEqual([
+      {
+        source: 'playing_fallback',
+        deltaMs: null,
+        observedAfterPlayingMs: 0,
+        fallbackReason: 'unsupported',
+      },
+    ]);
     expect(scheduled).toHaveLength(0);
   });
 
@@ -100,6 +115,7 @@ describe('armFirstVideoFrameOnset', () => {
     // A frame presented after disposal must not produce an onset; the
     // cancelled timer's handler is likewise never invoked by the runtime.
     video.presentFrame(performance.now());
+    scheduled[0].handler();
     expect(onsets).toHaveLength(0);
   });
 
@@ -108,7 +124,11 @@ describe('armFirstVideoFrameOnset', () => {
     const { onsets, fire } = collectOnsets();
     armFirstVideoFrameOnset(video, fire, 500, () => () => {});
     video.presentFrame(0);
-    expect(onsets[0]).toEqual({ source: 'video_frame', deltaMs: 0 });
+    expect(onsets[0]).toEqual({
+      source: 'video_frame',
+      deltaMs: 0,
+      observedAfterPlayingMs: expect.any(Number),
+    });
   });
 });
 
