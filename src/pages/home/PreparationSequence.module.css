@@ -1,0 +1,85 @@
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 10px;
+}
+
+.fields > label {
+  min-width: 0;
+}
+
+.sequence {
+  display: grid;
+  gap: 10px;
+  color: var(--ink-cool);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sequence p {
+  margin: 0;
+}
+
+.heading,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.heading {
+  justify-content: space-between;
+}
+
+.sequence .heading button,
+.sequence .actions button {
+  padding: 4px var(--button-padding-inline-sm);
+  font-size: var(--text-sm);
+  min-height: var(--button-height-sm);
+}
+
+.rounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-cool-soft);
+}
+
+.rounds > li {
+  border-bottom: 1px solid var(--line-cool-soft);
+  padding: 10px 12px;
+}
+
+.rounds > [aria-current='step'] {
+  background: var(--surface-2);
+}
+
+.clips {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+  font-size: var(--text-xs);
+}
+
+.clips span {
+  color: var(--ink);
+}
+
+.clips ol {
+  padding-left: 1.75em;
+  margin: 0;
+}
+
+.trackTitle {
+  display: block;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

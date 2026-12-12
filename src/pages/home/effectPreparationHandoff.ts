@@ -1,6 +1,8 @@
 import { readExperimentPreferences } from '../../experiment/settings';
 import { getParadigmSessionStatus } from '../../paradigm/paradigmSessionStatus';
-import { writeStoredSubjectId } from '../../storage/currentSubject';
+import { readStoredSubjectId, writeStoredSubjectId } from '../../storage/currentSubject';
+import type { SequenceOptions } from './effectSequencePlanner';
+import type { EffectSequence } from './effectSequence';
 import {
   createEffectEvaluationFlowState,
   FLOW_STORAGE_KEY,
@@ -14,7 +16,54 @@ import {
 export type EffectPreparationDraft = Pick<
   EffectEvaluationFlowState,
   'subjectId' | 'method' | 'condition' | 'emotion' | 'durationMinutes'
->;
+> & { options?: SequenceOptions; sequence?: EffectSequence; durationChosen?: boolean };
+
+export function readEffectDraft(
+  user: { id: string; username: string } | null,
+  mode: EffectEvaluationFlowState['runMode'],
+  storage: FlowStorage = window.sessionStorage,
+): EffectPreparationDraft {
+  const saved = readFlowStateFromStorage(storage);
+  if (saved && saved.subjectId.trim() && !saved.runId && saved.step <= 1) {
+    const { sequence } = saved;
+    if (!sequence) return { ...saved, durationChosen: true };
+    if (sequence.userId === user?.id && saved.runMode === mode) {
+      return {
+        ...saved,
+        durationChosen: true,
+        options: {
+          rounds: sequence.rounds.length,
+          inductionCount: sequence.rounds[0].induction.length,
+          regulationCount: sequence.rounds[0].regulation.length || 2,
+        },
+      };
+    }
+  }
+  return {
+    ...createEffectEvaluationFlowState(),
+    subjectId:
+      user && /^sub-[a-z0-9]+$/i.test(user.username) ? user.username : readStoredSubjectId(),
+  };
+}
+
+/** Back-navigation to preparation revokes the previous handoff. Only
+ * unstarted rounds can be cancelled; existing run records are untouched. */
+export function updatePendingSequence(
+  seriesId: string,
+  action: 'review' | 'discard',
+  storage: FlowStorage = window.sessionStorage,
+): boolean {
+  const saved = readFlowStateFromStorage(storage);
+  if (saved?.runId || saved?.step !== 1 || saved.sequence?.seriesId !== seriesId) return false;
+  try {
+    if (action === 'discard') storage.removeItem(FLOW_STORAGE_KEY);
+    else if (!saved.sequencePending)
+      storage.setItem(FLOW_STORAGE_KEY, serializeFlowState({ ...saved, sequencePending: true }));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Store a prepared session. The participant creates the run at the first measurement. */
 export function prepareEffectHandoff(
@@ -24,7 +73,21 @@ export function prepareEffectHandoff(
   const existing = readFlowStateFromStorage(storage);
   if (getParadigmSessionStatus().active || (existing?.runId && existing.step < 5)) return false;
 
-  const { subjectId, method, condition, emotion, durationMinutes } = draft;
+  const { subjectId, method, condition, emotion, durationMinutes, sequence } = draft;
+  if (draft.options && !sequence) return false;
+  const mode = readExperimentPreferences().mode;
+  if (existing?.sequence && existing.step === 1 && !existing.runId && existing.sequence.round > 1) {
+    if (
+      existing.runMode !== mode ||
+      existing.subjectId !== subjectId.trim() ||
+      existing.emotion !== emotion ||
+      existing.method !== method ||
+      existing.durationMinutes !== durationMinutes ||
+      existing.condition !== condition ||
+      JSON.stringify(existing.sequence) !== JSON.stringify(sequence)
+    )
+      return false;
+  }
   const prepared: EffectEvaluationFlowState = {
     ...createEffectEvaluationFlowState(),
     step: 1,
@@ -33,7 +96,8 @@ export function prepareEffectHandoff(
     condition,
     emotion,
     durationMinutes,
-    runMode: readExperimentPreferences().mode,
+    ...(sequence ? { sequence } : {}),
+    runMode: mode,
   };
   if (!prepared.subjectId || !Number.isInteger(durationMinutes)) return false;
   const serialized = serializeFlowState(prepared);

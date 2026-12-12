@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExperimentRun } from './api';
-import { canAssociateBdf, filterArchive, isRunning } from './archiveView';
+import { archivedSeries, canAssociateBdf, filterArchive, isRunning } from './archiveView';
 
 const run: ExperimentRun = {
   runId: 'd132471c-1',
@@ -23,6 +23,17 @@ const run: ExperimentRun = {
 };
 
 describe('experiment archive', () => {
+  it('finds all matching series rounds separately from legacy entries', () => {
+    const items = [1, 2].map((round) => ({
+      ...run,
+      kind: 'effect_evaluation',
+      protocolVersion: 'effect_sequence_v2',
+      materials: { seriesId: 'plan-A', round, rounds: 2 },
+    }));
+    expect(filterArchive([run, ...items], 'PLAN-A')).toEqual(items);
+    expect(archivedSeries(items[1])).toEqual({ seriesId: 'plan-A', round: 2, rounds: 2 });
+    expect(archivedSeries({ ...items[0], materials: { round: -1 } })).toBeNull();
+  });
   it('searches the full history before pagination, preserving the order returned by the worker', () => {
     const earlier = { ...run, runId: 'f0-ba32-9', subjectId: 'S-02' };
     const runs = [run, earlier];

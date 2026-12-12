@@ -108,11 +108,13 @@ export type ExportEffectReportInput =
       baselineRecordId: string;
       postRecordId: string;
     }
-  | { kind: 'batch'; path: string };
+  | { kind: 'batch'; path: string }
+  | { kind: 'series'; path: string; runId: string; userId: string };
 
 export type ExportEffectReportResultView = {
   path: string;
   bytes: number;
+  exportedRounds?: number;
 };
 
 export function listEffectHistory(): Promise<EffectHistoryEntryView[]> {

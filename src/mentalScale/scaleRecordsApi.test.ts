@@ -168,4 +168,16 @@ describe('DEQ measurements', () => {
     });
     expect('format' in (args as { input: Record<string, unknown> }).input).toBe(false);
   });
+
+  it('identifies the owning account and anchor run for a multi-round report', async () => {
+    const input = {
+      kind: 'series' as const,
+      path: 'C:/series.csv',
+      runId: 'run-2',
+      userId: 'operator',
+    };
+    vi.mocked(invoke).mockResolvedValueOnce({ path: input.path, bytes: 24, exportedRounds: 2 });
+    expect((await exportEffectReport(input)).exportedRounds).toBe(2);
+    expect(invoke).toHaveBeenCalledWith('export_effect_report', { input });
+  });
 });

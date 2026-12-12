@@ -36,10 +36,17 @@ import { EmotionChangeTable } from './EmotionChangeTable';
 import styles from './EffectEvaluation.module.css';
 import { usePublishWorkspaceCommands } from '../../agent/workspaceCommands';
 import { getEvaluationCommands } from './evaluationCommands';
+import { EffectSequencePlayer } from './EffectSequencePlayer';
+import { EffectRoundSummary } from './EffectRoundSummary';
 
 type PageTab = 'wizard' | 'history';
 
 export default function EffectEvaluation() {
+  const [visit, setVisit] = useState(0);
+  return <EvaluationVisit key={visit} restart={() => setVisit((n) => n + 1)} />;
+}
+
+function EvaluationVisit({ restart }: { restart: () => void }) {
   const navigate = useNavigate();
   const flow = useEffectEvaluationFlow();
   const { state } = flow;
@@ -96,13 +103,17 @@ export default function EffectEvaluation() {
   }, [state.step]);
   const participantStage = state.step > 0 && state.step < 5;
   const isResultStep = state.step === 5;
+  const hasNext =
+    isResultStep && state.sequence && state.sequence.round < state.sequence.rounds.length;
   const handleResetFlow = async () => {
     const confirmed = await confirm({
-      title: isResultStep ? '开始下一次评价' : '重置评价流程',
-      description: isResultStep
-        ? '将清空向导的当前进度并开始一次全新的评价；已保存的量表与实验事件不受影响，历史记录照常可查。'
-        : '重置将中止本次实验运行并丢弃当前进度；已保存的量表记录仍会保留在历史记录中。确定要重置吗？',
-      confirmText: isResultStep ? '清空并开始下一次' : '停止并重置',
+      title: hasNext ? '结束本组计划？' : isResultStep ? '开始下一次评价' : '重置评价流程',
+      description: hasNext
+        ? '将放弃未开始的轮次，已保存的评分与实验日志会保留。'
+        : isResultStep
+          ? '将清空向导的当前进度并开始一次全新的评价；已保存的量表与实验事件不受影响，历史记录照常可查。'
+          : '重置将中止本次实验运行并丢弃当前进度；已保存的量表记录仍会保留在历史记录中。确定要重置吗？',
+      confirmText: hasNext ? '结束本组' : isResultStep ? '清空并开始下一次' : '停止并重置',
       destructive: true,
     });
 
@@ -221,6 +232,31 @@ export default function EffectEvaluation() {
           {flow.actionError || '本次实验已中断。'} 请重置流程，检查设备和素材后重新开始。
           {state.runMode === 'formal' && '请保留本次 BDF，下一次实验需新建文件。'}
         </Alert>
+      );
+    }
+    if (state.sequencePending) {
+      return (
+        <Button variant="contained" onClick={() => navigate('/experiment-settings')}>
+          返回实验设置核对本轮
+        </Button>
+      );
+    }
+    if (flow.sequencePlayback) {
+      const player = flow.sequencePlayback;
+      return (
+        <EffectSequencePlayer
+          key={player.phase}
+          phase={player.phase}
+          kind={player.kind}
+          clips={player.clips}
+          index={flow.clipIndex}
+          slotMs={player.slotMs}
+          rehearsal={player.rehearsal}
+          onOnset={player.onOnset}
+          onEnd={player.onEnd}
+          onError={player.onError}
+          onExit={player.onExit}
+        />
       );
     }
     switch (step) {
@@ -368,27 +404,13 @@ export default function EffectEvaluation() {
         </Tabs>
       )}
 
-      {/* The wizard pane stays MOUNTED on both tabs (hidden, not unmounted):
-          unmounting it on the history tab would silently stop the induction
-          video / the embedded regulation media mid-window while the
-          wall-clock countdown kept running — and the music branch would lose
-          its selection on return (component state dies with the mount). */}
       <div className={styles.wizardPane} hidden={!participantStage && activeTab !== 'wizard'}>
-        {/* Resumed-run banner (audit 1): names the restored step, the subject
-            binding, and the one fact a reload could plausibly hide — that a
-            live condition window kept running on wall-clock time. */}
         {isResultStep && flow.isResumedRun && !isResumeNoticeDismissed ? (
           <Alert severity="info" onClose={() => setIsResumeNoticeDismissed(true)}>
             已恢复上次完成的评价，可以查看结果或开始下一次实验。
           </Alert>
         ) : null}
 
-        {/* Collapsible progress disclosure (round 7): the six-station
-            timeline lives behind one light pill row instead of squatting
-            above the stage on every step. It blooms briefly on step
-            changes, stays while pinned open, and force-collapses whenever
-            the scale dialog opens (scaleDialogOpen). Station/chip clicks
-            keep their review/scroll semantics inside the panel. */}
         {isResultStep && (
           <EffectProgressDisclosure
             nodes={pipelineNodes}
@@ -400,9 +422,6 @@ export default function EffectEvaluation() {
           />
         )}
 
-        {/* Main stage: exactly one task at a time. The kicker orients
-            (步骤 X / 6), the title/hint say what to do, the panel's single
-            primary CTA does it. */}
         <section
           ref={stageRef}
           tabIndex={-1}
@@ -414,6 +433,11 @@ export default function EffectEvaluation() {
               its own appearing/disappearing never re-triggers the entrance. */}
           <div key={state.step} className={styles.stageSwap}>
             <p className={styles.stageKicker}>
+              {state.sequence && (
+                <>
+                  第 {state.sequence.round} / {state.sequence.rounds.length} 轮 ·{' '}
+                </>
+              )}
               步骤 {state.step + 1} / {EFFECT_FLOW_STEP_COUNT}
             </p>
             {/* While the condition window runs the countdown digits are the
@@ -431,13 +455,11 @@ export default function EffectEvaluation() {
             {isResultStep && state.runMode === 'formal' && state.runId && (
               <ResultBdfAttachment key={state.runId} runId={state.runId} />
             )}
+            {isResultStep && state.sequence && (
+              <EffectRoundSummary state={state} restart={restart} disabled={isExporting} />
+            )}
           </div>
 
-          {/* Destructive reset lives in the quiet footer row, visually
-              far from every primary CTA. At the result step the same
-              action IS the path to the next run, so the label says that
-              instead of a bare 重置流程 (the confirm states what is
-              kept/discarded either way). */}
           {state.step > 0 ? (
             <div className={styles.stageFooterRow}>
               <button
@@ -446,7 +468,11 @@ export default function EffectEvaluation() {
                 className={styles.secondaryAction}
                 onClick={handleResetFlow}
               >
-                {state.step === 5 ? '完成本次评价，开始下一次' : '重置流程'}
+                {hasNext
+                  ? '结束本组计划'
+                  : state.step === 5
+                    ? '完成本次评价，开始下一次'
+                    : '重置流程'}
               </button>
             </div>
           ) : null}

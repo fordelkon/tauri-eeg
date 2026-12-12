@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import {
   EFFECT_CONDITION_OPTIONS,
   EFFECT_EMOTION_OPTIONS,
@@ -7,6 +7,8 @@ import {
   DEFAULT_REGULATION_MINUTES,
 } from './effectEvaluationFlow';
 import type { EffectPreparationDraft } from './effectPreparationHandoff';
+import { MAX_SEQUENCE_ROUNDS, MAX_INDUCTION_CLIPS, MAX_REGULATION_CLIPS } from './effectSequence';
+import sequence from './PreparationSequence.module.css';
 import form from './EffectEvaluation.module.css';
 import styles from './EffectSetupDisclosure.module.css';
 
@@ -50,18 +52,27 @@ function OptionGroup<T extends string>({
 }
 
 export function EffectResearchControls({ state, onChange, disabled }: Props) {
+  const { options } = state;
+  const [initiallyOpen] = useState(Boolean(options));
+  const defaultDuration = (regulation: boolean) =>
+    state.durationChosen
+      ? state.durationMinutes
+      : regulation
+        ? DEFAULT_REGULATION_MINUTES
+        : DEFAULT_REST_MINUTES;
   const conditionLabel =
     state.condition === 'natural_recovery'
       ? '自然恢复'
       : EFFECT_METHOD_OPTIONS.find(({ value }) => value === state.method)?.label;
   return (
     <fieldset className={styles.fields} disabled={disabled} aria-label="本次效果评价">
-      <details className={styles.disclosure}>
+      <details className={styles.disclosure} open={initiallyOpen || undefined}>
         <summary>
           研究者配置
           <span>
             {EFFECT_EMOTION_OPTIONS.find((option) => option.value === state.emotion)?.label} ·{' '}
-            {conditionLabel} · {state.durationMinutes} 分钟
+            {conditionLabel} · {options && `${options.rounds} 轮 × `}
+            {state.durationMinutes} 分钟
           </span>
         </summary>
         <div className={styles.content}>
@@ -69,11 +80,59 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
             诱发前、诱发后和条件结束时填写相同的 12 个情绪词，分别记录焦虑、悲伤和恐惧。题目采用 DEQ
             三个分量表的中文研究译稿。
           </p>
+          <OptionGroup
+            label="播放方案"
+            options={[
+              { value: 'single', label: '单轮（现行方案）' },
+              { value: 'sequence', label: '多轮 / 多素材' },
+            ]}
+            selectedValue={options ? 'sequence' : 'single'}
+            onSelect={(value) =>
+              onChange({
+                options:
+                  value === 'sequence'
+                    ? { rounds: 2, inductionCount: 1, regulationCount: 2 }
+                    : undefined,
+                durationMinutes: defaultDuration(
+                  value === 'single' && state.condition === 'regulation',
+                ),
+              })
+            }
+          />
+          {options && (
+            <div className={sequence.fields}>
+              <Count
+                label="实验轮数"
+                value={options.rounds}
+                max={MAX_SEQUENCE_ROUNDS}
+                set={(rounds) => onChange({ options: { ...options, rounds } })}
+              />
+              <Count
+                label="每轮诱发视频数"
+                value={options.inductionCount}
+                max={MAX_INDUCTION_CLIPS}
+                set={(inductionCount) => onChange({ options: { ...options, inductionCount } })}
+              />
+              {state.condition === 'regulation' && (
+                <Count
+                  label="每轮调控素材数"
+                  value={options.regulationCount}
+                  max={MAX_REGULATION_CLIPS}
+                  set={(regulationCount) => onChange({ options: { ...options, regulationCount } })}
+                />
+              )}
+            </div>
+          )}
           <label className={form.fieldLabel}>
             <span className={form.fieldLabelText}>条件时长（分钟）</span>
             <select
               value={state.durationMinutes}
-              onChange={(event) => onChange({ durationMinutes: Number(event.currentTarget.value) })}
+              onChange={(event) =>
+                onChange({
+                  durationMinutes: Number(event.currentTarget.value),
+                  durationChosen: true,
+                })
+              }
             >
               {[1, 3, 5, 10, 15, 30].map((minutes) => (
                 <option key={minutes} value={minutes}>
@@ -97,10 +156,7 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
                 if (value !== state.condition)
                   onChange({
                     condition: value,
-                    durationMinutes:
-                      value === 'natural_recovery'
-                        ? DEFAULT_REST_MINUTES
-                        : DEFAULT_REGULATION_MINUTES,
+                    durationMinutes: defaultDuration(value === 'regulation' && !options),
                   });
               }}
             />
@@ -117,7 +173,13 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
               </p>
             )}
             <p className={form.noteCallout}>
-              {state.condition === 'regulation' &&
+              {options &&
+                '各轮随机抽取不重复的素材，完整播放诱发视频。每轮分别填写三次自评，正式实验每轮保存一份 BDF。'}
+              {options &&
+                state.condition === 'regulation' &&
+                `每轮调控 ${options.regulationCount} 段，每段 ${Number(((state.durationMinutes * 60) / options.regulationCount).toFixed(3))} 秒，不循环。`}
+              {!options &&
+                state.condition === 'regulation' &&
                 (state.method === 'video'
                   ? '本轮循环播放平静库第一段视频。'
                   : '本轮选定一首曲目后循环播放。')}
@@ -127,5 +189,32 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
         </div>
       </details>
     </fieldset>
+  );
+}
+
+function Count({
+  label,
+  value,
+  max,
+  set,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  set: (value: number) => void;
+}) {
+  return (
+    <label>
+      {label}
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => set(Number(event.currentTarget.value))}
+      >
+        {Array.from({ length: max }, (_, i) => (
+          <option key={i + 1}>{i + 1}</option>
+        ))}
+      </select>
+    </label>
   );
 }

@@ -7,6 +7,7 @@ import {
 } from './effectRegulationPlayerModel';
 import type { useEffectInductionPool } from './useEffectInductionPool';
 import { useMusicHistory } from './useMusicHistory';
+import { SEQUENCE_MUSIC_LIMIT, verifyRoundPool, type EffectSequence } from './effectSequence';
 
 type MusicStatus = 'loading' | 'failed' | 'empty' | 'ready';
 
@@ -33,12 +34,14 @@ export function checkEffectMaterials(
 export function useEffectRegulationPool(
   method: EffectRegulationMethod | null,
   materials: ReturnType<typeof useEffectInductionPool>,
+  sequence?: EffectSequence,
 ) {
   const { calm, musicOwner } = materials;
+  const limit = sequence ? SEQUENCE_MUSIC_LIMIT : MUSIC_HISTORY_PLAYER_LIMIT;
   const regulationPoolStatus = useMemo(() => describeRegulationPoolStatus(calm), [calm]);
   const history = useMusicHistory({
     userId: method === 'music' ? musicOwner : undefined,
-    limit: MUSIC_HISTORY_PLAYER_LIMIT,
+    limit,
   });
   const musicTracks = useMemo(
     () =>
@@ -46,8 +49,9 @@ export function useEffectRegulationPool(
         history.items.filter(
           (item) => item?.id && typeof item.filePath === 'string' && item.filePath.trim(),
         ),
+        limit,
       ),
-    [history.items],
+    [history.items, limit],
   );
   const music = history.isLoading
     ? 'loading'
@@ -56,13 +60,22 @@ export function useEffectRegulationPool(
       : musicTracks.length
         ? 'ready'
         : 'empty';
+  const status = checkEffectMaterials(
+    materials.inductionStatus,
+    method,
+    regulationPoolStatus,
+    music,
+  );
   return {
-    inductionStatus: checkEffectMaterials(
-      materials.inductionStatus,
-      method,
-      regulationPoolStatus,
-      music,
-    ),
+    inductionStatus:
+      sequence && status.kind === 'ready'
+        ? verifyRoundPool(
+            sequence,
+            musicOwner,
+            materials.pool,
+            method === 'music' ? musicTracks : calm,
+          )
+        : status,
     isInductionPoolLoading: materials.isLoading || history.isLoading,
     isRegulationPoolLoading: method === 'video' && materials.isLoading,
     regulationPoolStatus,

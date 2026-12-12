@@ -1,4 +1,8 @@
-use super::{records, store, types::*};
+use super::{
+    effect_sequence::{self, Sequence},
+    records, store,
+    types::*,
+};
 use rusqlite::Connection;
 use serde_json::Value;
 use std::{
@@ -74,11 +78,17 @@ impl Service {
         serde_json::from_value(value).map_err(|e| e.to_string())
     }
 }
+struct ActiveRun {
+    run: Run,
+    origin: Instant,
+    sequence: Option<Sequence>,
+}
+
 pub struct Worker {
     db: Db,
     port: Option<Box<dyn Write + Send>>,
     pub status: Status,
-    active: Option<(Run, Instant)>,
+    active: Option<ActiveRun>,
     last_write: Option<Instant>,
     received: Option<(Instant, String)>,
 }
@@ -243,8 +253,14 @@ impl Worker {
         {
             return Err("Invalid effect evaluation parameters.".into());
         }
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let sequence = Sequence::prepare(
+            &*self.db.lock().map_err(|_| "Database unavailable")?,
+            &run_id,
+            &input,
+        )?;
         let run = Run {
-            run_id: uuid::Uuid::new_v4().to_string(),
+            run_id,
             external_recording_confirmed_at: if input.external_recording_confirmed {
                 Some(now())
             } else {
@@ -254,13 +270,22 @@ impl Worker {
             status: "running".into(),
             started_at: now(),
             ended_at: None,
-            protocol_version: "external_bdf_v1".into(),
+            protocol_version: if sequence.is_some() {
+                effect_sequence::VERSION
+            } else {
+                "external_bdf_v1"
+            }
+            .into(),
             event_mapping_version: "biosemi_events_v1".into(),
             bdf_files: vec![],
         };
         store::save_run(&*self.db.lock().map_err(|_| "Database unavailable")?, &run)?;
         self.status.active_run_id = Some(run.run_id.clone());
-        self.active = Some((run.clone(), Instant::now()));
+        self.active = Some(ActiveRun {
+            run: run.clone(),
+            origin: Instant::now(),
+            sequence,
+        });
         self.emit(self.internal(&run.run_id, "run_start"))?;
         value(run)
     }
@@ -295,7 +320,11 @@ impl Worker {
             }
             return value(existing);
         }
-        let (run, origin) = self.active.as_ref().ok_or("No active experiment.")?;
+        let ActiveRun {
+            run,
+            origin,
+            sequence,
+        } = self.active.as_ref().ok_or("No active experiment.")?;
         if run.run_id != input.run_id || run.status != "running" {
             return Err("Experiment is inactive or interrupted.".into());
         }
@@ -314,11 +343,15 @@ impl Worker {
             Some(code(&input.event)?)
         };
         let rehearsal = super::is_development_rehearsal(&run.input.mode);
-        super::validation::validate(
-            &*self.db.lock().map_err(|_| "Database unavailable")?,
-            run,
-            &input,
-        )?;
+        {
+            let conn = self.db.lock().map_err(|_| "Database unavailable")?;
+            if let Some(plan) = sequence {
+                plan.check(&input, rehearsal)?;
+                super::validation::require_measurement(&conn, run, &input.event)?;
+            } else {
+                super::validation::validate(&conn, run, &input)?;
+            }
+        }
         let count: u64 = self
             .db
             .lock()
@@ -393,10 +426,17 @@ impl Worker {
                 ));
             }
         }
+        if let Some(plan) = self
+            .active
+            .as_mut()
+            .and_then(|active| active.sequence.as_mut())
+        {
+            plan.recorded(&event.input.event);
+        }
         value(event)
     }
     fn interrupt(&mut self) -> Result<(), String> {
-        if let Some((mut run, _)) = self.active.take() {
+        if let Some(ActiveRun { mut run, .. }) = self.active.take() {
             run.status = "interrupted".into();
             run.ended_at = Some(now());
             store::save_run(&*self.db.lock().map_err(|_| "Database unavailable")?, &run)?;
@@ -409,7 +449,7 @@ impl Worker {
         if saved.status != "running" {
             return value(saved);
         }
-        let (run, _) = self.active.as_ref().ok_or("No active experiment.")?;
+        let ActiveRun { run, .. } = self.active.as_ref().ok_or("No active experiment.")?;
         if run.run_id != id {
             return Err("Run mismatch.".into());
         }
@@ -417,7 +457,7 @@ impl Worker {
         let mut event = self.internal(&id, if aborted { "run_abort" } else { "run_end" });
         event.details = reason.map(|r| serde_json::json!({"reason":r}));
         self.emit(event)?;
-        let (mut run, _) = self.active.take().ok_or("Experiment interrupted.")?;
+        let ActiveRun { mut run, .. } = self.active.take().ok_or("Experiment interrupted.")?;
         run.status = if aborted { "aborted" } else { "completed" }.into();
         run.ended_at = Some(now());
         store::save_run(&*self.db.lock().map_err(|_| "Database unavailable")?, &run)?;

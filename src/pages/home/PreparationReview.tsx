@@ -61,7 +61,10 @@ export default function PreparationReview({
             </div>
             <div>
               <dt>测量方案</dt>
-              <dd>状态情绪评分 · 三次各 12 项 · {effectDraft.durationMinutes} 分钟</dd>
+              <dd>
+                状态情绪评分 · {effectDraft.options ? '每轮' : ''}三次各 12 项 ·{' '}
+                {effectDraft.durationMinutes} 分钟
+              </dd>
             </div>
           </>
         )}
@@ -86,7 +89,7 @@ export default function PreparationReview({
           </dd>
         </div>
         <div>
-          <dt>视频素材</dt>
+          <dt>{destination === 'effect' && effectDraft.options ? '素材计划' : '视频素材'}</dt>
           <dd>{readiness.steps.materials === 'ready' ? '已验证' : '需要验证'}</dd>
         </div>
         <div>

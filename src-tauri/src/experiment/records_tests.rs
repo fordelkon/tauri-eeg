@@ -7,13 +7,18 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-fn setup() -> (Arc<Mutex<Connection>>, Service, Run) {
+fn database() -> (Arc<Mutex<Connection>>, Service) {
     let conn = Connection::open_in_memory().unwrap();
     store::init(&conn).unwrap();
     conn.execute_batch("CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users VALUES ('operator'), ('other');").unwrap();
     scale_records::init_scale_records_schema(&conn).unwrap();
     let db = Arc::new(Mutex::new(conn));
     let service = Service::new(db.clone());
+    (db, service)
+}
+
+fn setup() -> (Arc<Mutex<Connection>>, Service, Run) {
+    let (db, service) = database();
     let run: Run = service
         .call(Box::new(move |w| {
             w.start_formal_for_test(StartInput {
@@ -73,6 +78,8 @@ fn rating_input(run: &Run, phase: &str, intensity: u64) -> SaveScaleRecordInput 
 
 #[path = "deq_tests.rs"]
 mod deq_tests;
+#[path = "sequence_tests.rs"]
+mod sequence_tests;
 
 fn associate(service: &Service, run_id: &str, files: Vec<&str>) -> Result<Run, String> {
     let run_id = run_id.to_owned();

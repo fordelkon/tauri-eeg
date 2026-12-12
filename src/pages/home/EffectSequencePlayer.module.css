@@ -1,0 +1,30 @@
+.screen {
+  background: #000;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 24px;
+  outline: none;
+}
+
+.screen[data-playing] {
+  cursor: none;
+  padding: 0;
+  overflow: hidden;
+}
+
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.video[data-presenting] {
+  opacity: 1;
+}

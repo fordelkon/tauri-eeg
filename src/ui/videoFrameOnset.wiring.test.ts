@@ -36,8 +36,9 @@ describe('first presented frame onset wiring', () => {
 
   test('the effect execution derives the event source from the onset details', () => {
     const execution = readText(new URL('../pages/home/effectEvaluationExecution.ts', import.meta.url));
-    expect(execution).toContain('onsetSourceFromDetails(details)');
-    expect(execution).toContain('videoOnsetEventSource(onset)');
+    const queue = readText(new URL('../pages/home/effectEventQueue.ts', import.meta.url));
+    expect(queue).toContain('onsetSourceFromDetails(details)');
+    expect(queue).toContain('videoOnsetEventSource(onset)');
     expect(execution).toContain('inductionOnset = (mediaId: string, onset?: VideoOnsetInfo)');
   });
 

@@ -2,6 +2,7 @@ mod bdf_audit;
 #[cfg(test)]
 mod bdf_tests;
 mod bdf_verify;
+mod effect_sequence;
 pub(crate) mod records;
 #[cfg(test)]
 mod records_tests;

@@ -4,6 +4,7 @@ import { writeStoredLibraryRootPath } from '../../paradigm/paradigmStorage';
 import styles from './ExperimentSettings.module.css';
 import guide from './ExperimentPreparation.module.css';
 import type { ExperimentDestination } from '../../experiment/preparation';
+import type { ParadigmVideoLibrary } from '../../paradigm/types';
 type Props = {
   locked: boolean;
   desktop: boolean;
@@ -11,7 +12,8 @@ type Props = {
   setLibrary: (s: string) => void;
   librarySummary: string;
   setLibrarySummary: (s: string) => void;
-  setValidatedLibrary: (s: string) => void;
+  setValidatedLibrary: (library: ParadigmVideoLibrary | null) => void;
+  sequence: boolean;
   destination: ExperimentDestination;
   perform: (key: string, context: string, action: () => Promise<void>) => Promise<void>;
   busyClass: (key: string) => string;
@@ -24,6 +26,7 @@ export default function PreparationMaterials({
   librarySummary,
   setLibrarySummary,
   setValidatedLibrary,
+  sequence,
   destination,
   perform,
   busyClass,
@@ -40,7 +43,7 @@ export default function PreparationMaterials({
           value={library}
           onChange={(event) => {
             setLibrary(event.target.value);
-            setValidatedLibrary('');
+            setValidatedLibrary(null);
             setLibrarySummary('');
           }}
         />
@@ -59,7 +62,7 @@ export default function PreparationMaterials({
               });
               if (typeof chosen === 'string') {
                 setLibrary(chosen);
-                setValidatedLibrary('');
+                setValidatedLibrary(null);
                 setLibrarySummary('');
               }
             })
@@ -73,14 +76,14 @@ export default function PreparationMaterials({
           className={busyClass('validateLibrary')}
           onClick={() =>
             void perform('validateLibrary', '验证素材库', async () => {
+              setValidatedLibrary(null);
+              setLibrarySummary('');
               const loaded = await loadParadigmVideoLibrary(library.trim());
               if (!loaded.valid) {
-                setValidatedLibrary('');
-                setLibrarySummary('');
                 throw new Error(loaded.problems.join('；') || '素材库未通过验证。');
               }
               writeStoredLibraryRootPath(library.trim());
-              setValidatedLibrary(library.trim());
+              setValidatedLibrary(loaded);
               setLibrarySummary(
                 `素材库已验证：焦虑 ${loaded.anxiety.length}、抑郁 ${loaded.depression.length}、恐惧 ${loaded.fear.length}、平静 ${loaded.calm.length}。`,
               );
@@ -95,7 +98,7 @@ export default function PreparationMaterials({
           {librarySummary}
         </p>
       )}
-      {destination === 'effect' && (
+      {destination === 'effect' && !sequence && (
         <p className={styles.muted}>音乐曲目需提前在音乐调控页准备；本页验证的是视频素材。</p>
       )}
     </>

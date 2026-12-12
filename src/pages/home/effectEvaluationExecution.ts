@@ -5,7 +5,10 @@ import { requirePreparedRecording } from '../../experiment/recordingPath';
 import type { DeqAnswers } from '../../mentalScale/instruments/deq';
 import type { ScalePhase } from '../../mentalScale/scaleRecordsApi';
 import { describeFriendlyError } from '../../ui/friendlyError';
-import { videoOnsetEventSource, type VideoOnsetInfo } from '../../ui/videoFrameOnset';
+import type { VideoOnsetInfo } from '../../ui/videoFrameOnset';
+import { EffectEventQueue } from './effectEventQueue';
+import { EffectSegmentExecution } from './effectSegmentExecution';
+import { sequenceRunMaterials } from './effectSequence';
 import {
   createEffectEvaluationFlowState,
   regulationFinishModeFromRemaining,
@@ -21,12 +24,8 @@ type Draft = Pick<
   'subjectId' | 'emotion' | 'method' | 'condition' | 'durationMinutes'
 >;
 
-/** Keep observed frames and playing fallbacks distinguishable in the event log. */
-function onsetSourceFromDetails(details: unknown): string | null {
-  const onset = (details as { onset?: VideoOnsetInfo } | undefined)?.onset;
-  return onset && typeof onset === 'object' ? videoOnsetEventSource(onset) : null;
-}
 type Snapshot = {
+  clipIndex: number;
   state: EffectEvaluationFlowState;
   actionError: string | null;
   isSavingScale: boolean;
@@ -37,8 +36,9 @@ type Snapshot = {
 export class EffectEvaluationExecution {
   private snapshot: Snapshot;
   private listeners = new Set<() => void>();
-  private events = new Map<string, Promise<void>>();
-  private eventTail: Promise<void> = Promise.resolve();
+  private queue: EffectEventQueue;
+  private event: EffectEventQueue['send'];
+  private sequencePlayback?: EffectSegmentExecution;
   private playbackFailure: Promise<void> | null = null;
   private operation: { name: string; result: Promise<boolean> } | null = null;
   private abortPromise: Promise<unknown> | null = null;
@@ -51,8 +51,15 @@ export class EffectEvaluationExecution {
     private readonly dependencies: EffectExecutionDependencies,
     restored = false,
   ) {
+    this.queue = new EffectEventQueue(
+      dependencies,
+      () => this.snapshot.state,
+      (e) => this.fail(e),
+    );
+    this.event = this.queue.send;
     this.recoveryPending = restored && initial.runId !== null && initial.step < 5;
     this.snapshot = {
+      clipIndex: 0,
       state: this.recoveryPending
         ? { ...initial, interrupted: true, eventLogStatus: 'interrupted' }
         : initial,
@@ -71,24 +78,25 @@ export class EffectEvaluationExecution {
     };
   };
 
-  bindPlayback = () => {
+  bindPlayback = (
+    binding: Pick<EffectEvaluationFlowState, 'runId' | 'step' | 'preInductionRecordId'> = this
+      .snapshot.state,
+  ) => {
     const generation = this.generation;
-    const phase = this.snapshot.state.step;
+    const current = () =>
+      generation === this.generation &&
+      binding.runId === this.snapshot.state.runId &&
+      binding.step === this.snapshot.state.step;
     return {
+      sequencePlayback: binding.preInductionRecordId ? this.sequencePlayback : undefined,
       inductionOnset: (mediaId: string, onset?: VideoOnsetInfo) =>
-        generation === this.generation ? this.inductionOnset(mediaId, onset) : Promise.resolve(),
-      completeInduction: () =>
-        generation === this.generation ? this.completeInduction() : Promise.resolve(false),
-      skipInduction: () =>
-        generation === this.generation ? this.skipInduction() : Promise.resolve(false),
+        current() ? this.inductionOnset(mediaId, onset) : Promise.resolve(),
+      completeInduction: () => (current() ? this.completeInduction() : Promise.resolve(false)),
+      skipInduction: () => (current() ? this.skipInduction() : Promise.resolve(false)),
       beginRegulation: (mediaId?: string, details?: unknown) =>
-        generation === this.generation ? this.beginRegulation(mediaId, details) : Promise.resolve(),
-      playbackError: () =>
-        generation === this.generation && phase === this.snapshot.state.step
-          ? this.playbackError()
-          : Promise.resolve(),
-      conditionElapsed: () =>
-        generation === this.generation ? this.conditionElapsed() : Promise.resolve(),
+        current() ? this.beginRegulation(mediaId, details) : Promise.resolve(),
+      playbackError: () => (current() ? this.playbackError() : Promise.resolve()),
+      conditionElapsed: () => (current() ? this.conditionElapsed() : Promise.resolve()),
     };
   };
 
@@ -124,50 +132,6 @@ export class EffectEvaluationExecution {
     this.publish({ actionError: describeFriendlyError(error, '实验事件发送') });
     this.changeState({ interrupted: true, eventLogStatus: 'interrupted' });
     await this.abort().catch(() => {});
-  }
-
-  private event(
-    eventName: string,
-    phase: string,
-    mediaId?: string,
-    details?: unknown,
-  ): Promise<void> {
-    const { runId, interrupted } = this.snapshot.state;
-    if (!runId || interrupted)
-      return Promise.reject(new Error('实验未启动或已中断，请重置后重新开始。'));
-    const eventId = `${runId}:${phase}:${eventName}`;
-    const existing = this.events.get(eventId);
-    if (existing) return existing;
-    const frontendMonotonicMs = this.dependencies.monotonicNow();
-    const result = this.eventTail
-      .then(async () => {
-        if (this.snapshot.state.interrupted) throw new Error('本次实验已中断。');
-        const source =
-          onsetSourceFromDetails(details) ??
-          (eventName === 'music_regulation_start'
-            ? 'html_audio_playing'
-            : eventName.endsWith('video_start') || eventName === 'video_regulation_start'
-              ? 'html_video_playing'
-              : 'phase_transition');
-        await this.dependencies.emitEvent({
-          runId,
-          eventId,
-          phaseInstanceId: `${runId}:${phase}`,
-          eventName,
-          mediaId,
-          details,
-          source,
-          frontendMonotonicMs,
-        });
-        if (this.snapshot.state.interrupted) throw new Error('本次实验已中断。');
-      })
-      .catch(async (error) => {
-        if (!this.snapshot.state.interrupted) await this.fail(error);
-        throw error;
-      });
-    this.events.set(eventId, result);
-    this.eventTail = result.catch(() => {});
-    return result;
   }
 
   private perform(name: string, action: () => Promise<boolean>): Promise<boolean> {
@@ -228,7 +192,7 @@ export class EffectEvaluationExecution {
   };
 
   beginInduction = (pool: InductionPoolStatus): Promise<boolean> => {
-    if (!this.allowed(1)) return Promise.resolve(false);
+    if (!this.allowed(1) || this.snapshot.state.sequencePending) return Promise.resolve(false);
     if (this.snapshot.state.runId) return Promise.resolve(true);
     if (pool.kind !== 'ready') return Promise.resolve(false);
     return this.perform('begin-induction', async () => {
@@ -237,6 +201,12 @@ export class EffectEvaluationExecution {
         if (this.dependencies.paradigmActive()) throw new Error('请先结束当前实验范式。');
         const current = this.snapshot.state;
         const preferences = this.dependencies.preferences();
+        const sequence = current.sequence;
+        if (
+          sequence &&
+          (sequence.userId !== this.dependencies.userId() || current.runMode !== preferences.mode)
+        )
+          throw new Error('当前账号或模式已变更，请返回实验设置重新核对。');
         if (preferences.mode === 'formal')
           requirePreparedRecording(preferences, {
             userId: this.dependencies.userId() ?? '',
@@ -244,6 +214,8 @@ export class EffectEvaluationExecution {
             kind: 'effect_evaluation',
             condition: current.condition,
             method: current.method,
+            seriesId: sequence?.seriesId,
+            round: sequence?.round,
           });
         const run = await this.dependencies.createRun({
           ...preferences,
@@ -255,9 +227,9 @@ export class EffectEvaluationExecution {
           condition: current.condition,
           method: current.method,
           durationMinutes: current.durationMinutes,
-          materials: [
-            { mediaId: pool.entry.videoId, path: pool.entry.absolutePath, phase: 'induction' },
-          ],
+          materials: sequence
+            ? sequenceRunMaterials(sequence)
+            : [{ mediaId: pool.entry.videoId, path: pool.entry.absolutePath, phase: 'induction' }],
         });
         this.changeState({ runId: run.runId, runMode: preferences.mode, eventLogStatus: 'active' });
         // A storage failure must not leave a backend run without an owner.
@@ -292,8 +264,24 @@ export class EffectEvaluationExecution {
     return this.allowed(1) && !!runId && !!preInductionRecordId;
   }
 
+  private prepareClips(phase: 'condition' | 'induction') {
+    if (!this.snapshot.state.sequence) return;
+    const stage: EffectSegmentExecution = new EffectSegmentExecution(phase, this.snapshot.state, {
+      send: this.event,
+      clocks: this.dependencies,
+      active: () => this.sequencePlayback === stage && this.allowed(phase === 'condition' ? 3 : 1),
+      fail: this.playbackError,
+      exit: () => this.fail(new Error('主试或参与者已中止本轮实验。')),
+      update: (clipIndex, patch, done) => {
+        if (done) this.sequencePlayback = undefined;
+        this.publish({ clipIndex, state: { ...this.snapshot.state, ...patch } });
+      },
+    });
+    this.sequencePlayback = stage;
+  }
+
   inductionOnset = (mediaId: string, onset?: VideoOnsetInfo): Promise<void> => {
-    if (!this.canPlayInduction()) return Promise.resolve();
+    if (!this.canPlayInduction() || this.snapshot.state.sequence) return Promise.resolve();
     return this.event(
       `${this.snapshot.state.emotion}_video_start`,
       'induction',
@@ -308,16 +296,16 @@ export class EffectEvaluationExecution {
     const { runMode, runId, emotion } = this.snapshot.state;
     if (
       !canUseRehearsalTools(runMode) ||
-      !this.events.has(`${runId}:induction:${emotion}_video_start`)
+      !this.queue.has(`${runId}:induction:${emotion}_video_start`)
     )
       return Promise.resolve(false);
     return this.leaveInduction(true);
   };
 
   private leaveInduction(skipped: boolean): Promise<boolean> {
-    if (!this.canPlayInduction()) return Promise.resolve(false);
+    if (!this.canPlayInduction() || this.snapshot.state.sequence) return Promise.resolve(false);
     const { runId, emotion } = this.snapshot.state;
-    if (!this.events.has(`${runId}:induction:${emotion}_video_start`)) {
+    if (!this.queue.has(`${runId}:induction:${emotion}_video_start`)) {
       return this.playbackError().then(() => false);
     }
     return this.perform('complete-induction', async () => {
@@ -336,10 +324,10 @@ export class EffectEvaluationExecution {
     });
   }
 
-  playbackError = (): Promise<void> => {
+  playbackError = (mediaId?: string, details?: unknown): Promise<void> => {
     if (this.playbackFailure) return this.playbackFailure;
     if (!this.canPlayInduction() && !this.allowed(3)) return Promise.resolve();
-    this.playbackFailure = this.event('playback_error', 'playback_error')
+    this.playbackFailure = this.event('playback_error', 'playback_error', mediaId, details)
       .then(() => this.fail(new Error('素材播放失败，本次实验已中断。')))
       .catch(() => {});
     return this.playbackFailure;
@@ -362,6 +350,7 @@ export class EffectEvaluationExecution {
         if (beforeInduction) {
           await this.event('pre_induction_scale_submit', 'pre_induction_scale');
           if (this.snapshot.state.interrupted) return false;
+          this.prepareClips('induction');
           this.changeState({ preInductionRecordId: record.id });
           return true;
         }
@@ -375,6 +364,8 @@ export class EffectEvaluationExecution {
             current.regulationSkipped ? 'aborted' : 'completed',
           );
         if (this.snapshot.state.interrupted) return false;
+        if (phase === 'baseline' && current.condition === 'regulation')
+          this.prepareClips('condition');
         this.changeState(
           phase === 'baseline'
             ? { baselineRecordId: record.id, step: 3 }
@@ -391,7 +382,8 @@ export class EffectEvaluationExecution {
   };
 
   beginRegulation = (mediaId?: string, details?: unknown): Promise<void> => {
-    if (!this.allowed(3) || !this.snapshot.state.runId) return Promise.resolve();
+    if (!this.allowed(3) || this.sequencePlayback || !this.snapshot.state.runId)
+      return Promise.resolve();
     const current = this.snapshot.state;
     if (current.regulationStartedAtMs === null) {
       this.changeState({
@@ -419,6 +411,7 @@ export class EffectEvaluationExecution {
     );
 
   conditionElapsed = (): Promise<void> => {
+    if (this.sequencePlayback) return Promise.resolve();
     if (!this.allowed(3) || this.regulationFinishMode().mode !== 'finish') return Promise.resolve();
     if (!this.snapshot.isWindowElapsed) this.publish({ isWindowElapsed: true });
     return this.conditionEnd().catch(() => {});
@@ -438,6 +431,7 @@ export class EffectEvaluationExecution {
   skipRemainingRegulation = () => this.leaveRegulation(true);
 
   private leaveRegulation(skipped: boolean): Promise<boolean> {
+    if (this.sequencePlayback) return Promise.resolve(false);
     if (skipped && !canUseRehearsalTools(this.snapshot.state.runMode))
       return Promise.resolve(false);
     if (!this.allowed(3) || this.snapshot.state.regulationStartedAtMs === null)
@@ -467,19 +461,19 @@ export class EffectEvaluationExecution {
         if (current.runId && current.step < 5) {
           this.changeState({ interrupted: true, eventLogStatus: 'interrupted' });
           await this.abort();
-          await this.eventTail;
         }
       } catch (error) {
         this.abortPromise = null;
         this.publish({ actionError: describeFriendlyError(error, '结束实验') });
         return false;
       }
-      this.events.clear();
+      await this.queue.clear();
+      this.sequencePlayback = undefined;
       this.playbackFailure = null;
-      this.eventTail = Promise.resolve();
       this.abortPromise = null;
       this.generation += 1;
       this.publish({
+        clipIndex: 0,
         state: {
           ...createEffectEvaluationFlowState(),
           runMode: this.dependencies.preferences().mode,

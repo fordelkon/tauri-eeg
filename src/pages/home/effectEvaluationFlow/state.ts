@@ -1,3 +1,4 @@
+import { isEffectSequence, type EffectSequence } from '../effectSequence';
 import {
   DEFAULT_REGULATION_MINUTES,
   DEFAULT_REST_MINUTES,
@@ -35,6 +36,8 @@ const EVENT_LOG_STATUS_VALUES: EffectEventLogStatus[] = [
 const FLOW_STATE_VERSION = 7;
 
 export type EffectEvaluationFlowState = {
+  sequence?: EffectSequence;
+  sequencePending?: boolean;
   version: typeof FLOW_STATE_VERSION;
   step: EffectFlowStep;
   subjectId: string;
@@ -147,6 +150,22 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   }
 
   const durationMinutes = clampDurationMinutes(candidate.durationMinutes);
+  const { sequence, sequencePending } = candidate;
+  if (
+    sequence !== undefined &&
+    (!isEffectSequence(sequence, condition) ||
+      candidate.durationMinutes !== durationMinutes ||
+      !subjectId.trim() ||
+      step === 0)
+  )
+    return null;
+  if (
+    sequencePending !== undefined &&
+    (typeof sequencePending !== 'boolean' ||
+      !sequence ||
+      (sequencePending && (step !== 1 || candidate.runId !== null)))
+  )
+    return null;
 
   const baselineRecordId = optionalString(candidate.baselineRecordId);
   if (baselineRecordId === undefined) {
@@ -200,6 +219,8 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   return {
     version: FLOW_STATE_VERSION,
     step: step as EffectFlowStep,
+    ...(sequence ? { sequence } : {}),
+    ...(sequencePending ? { sequencePending } : {}),
     subjectId,
     emotion,
     method,

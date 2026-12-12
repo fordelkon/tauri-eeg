@@ -24,7 +24,7 @@ type Props = {
   setNotice: (message: string) => void;
   busyClass: (key: string) => string;
   preparedPath: string;
-  subjectMissing: boolean;
+  pathBlocked: boolean;
   copyPath: (test: boolean) => Promise<void>;
 };
 
@@ -42,7 +42,7 @@ export default function PreparationConnection({
   setNotice,
   busyClass,
   preparedPath,
-  subjectMissing,
+  pathBlocked,
   copyPath,
 }: Props) {
   const selectedTriggerPort = ports.find(
@@ -98,7 +98,7 @@ export default function PreparationConnection({
         <RecordingPathControl
           test
           path={preparedPath ? triggerCheckPath(preparedPath) : ''}
-          disabled={locked || !desktop || subjectMissing}
+          disabled={locked || !desktop || pathBlocked}
           onCopy={() => void copyPath(true)}
         />
       )}

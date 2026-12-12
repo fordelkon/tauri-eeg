@@ -1,5 +1,6 @@
 use super::{
     bdf_verify::{scan, Pulse, StatusScan},
+    effect_sequence,
     types::{code, SOFTWARE_EVENTS},
 };
 use serde_json::{json, Value};
@@ -41,6 +42,14 @@ fn protocol(data: &Value, events: &[&Value]) -> Result<(), String> {
         {
             return Err("日志中存在未确认写入或与码表不符的标记。".into());
         }
+    }
+    if run["protocolVersion"] == effect_sequence::VERSION {
+        return effect_sequence::audit(data);
+    }
+    if run["materials"].get("protocol").is_some()
+        || (run["kind"] == "effect_evaluation" && run["materials"].is_object())
+    {
+        return Err("素材序列与实验协议版本不匹配。".into());
     }
     let mut expected = vec![60u8];
     match run["kind"].as_str() {
@@ -192,15 +201,42 @@ fn write_tables(
     let run = &data["run"];
     let mut points=String::from("onset\tduration\ttrial_type\tvalue\tstatus_sample\tfile_index\tstatus_hz\twidth_samples\twidth_ms\trun_id\tsequence\tevent_id\ttrial_id\tmedia_id\tsource\tframe_wait_ms\tqueue_wait_ms\tgap_difference_ms\n");
     let mut periods=String::from("onset\tduration\ttrial_type\tstart_status_sample\tstop_status_sample_exclusive\tfile_index\tstatus_hz\trun_id\ttrial_id\tmedia_id\ttarget_emotion\tquality\tsam_valence\tsam_arousal\tsam_dominance\tstart_event_id\tstop_event_id\tsource\n");
+    let sequence =
+        (run["protocolVersion"] == effect_sequence::VERSION).then_some(&run["materials"]);
+    if sequence.is_some() {
+        for header in [&mut points, &mut periods] {
+            header.pop();
+            header.push_str("\tseries_id\tround\tsegment_index\n");
+        }
+    }
     let mut split = 0;
     for (i, (e, edge)) in events.iter().zip(edges).enumerate() {
+        let columns = if let Some(plan) = sequence {
+            // audit() has already verified the exact phase and media identifiers.
+            let segment = if e["mediaId"].is_string() {
+                e["phaseInstanceId"]
+                    .as_str()
+                    .and_then(|phase| phase.rsplit(':').next())
+                    .unwrap_or("n/a")
+            } else {
+                "n/a"
+            };
+            format!(
+                "\t{}\t{}\t{}",
+                field(&plan["seriesId"]),
+                field(&plan["round"]),
+                segment
+            )
+        } else {
+            String::new()
+        };
         let p = edge.pulse;
         let onset = p.sample as f64 / edge.hz;
         let gap_difference = edge
             .gap_difference_ms
             .map_or_else(|| "n/a".into(), |v| format!("{v:.3}"));
         points.push_str(&format!(
-            "{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\n",
             onset,
             field(&e["event"]),
             p.code,
@@ -239,7 +275,7 @@ fn write_tables(
             &trial["emotion"]
         };
         periods.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\n",
             onset,
             duration,
             kind,

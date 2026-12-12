@@ -4,7 +4,8 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { useAuth } from '../auth/AuthContext';
 import { BdfAttachment } from './BdfAttachment';
 import { listRuns, type ExperimentRun } from './api';
-import { canAssociateBdf, filterArchive } from './archiveView';
+import { archivedSeries, canAssociateBdf, filterArchive } from './archiveView';
+import SeriesReportButton from './SeriesReportButton';
 import RunLogActions from './RunLogActions';
 import { isTauriAvailable } from '../ui/tauriEnvironment';
 import { describeFriendlyError } from '../ui/friendlyError';
@@ -91,7 +92,7 @@ function RunList({ userId }: { userId: string }) {
             type="search"
             className={styles.search}
             aria-label="按被试 ID 或记录编号查找"
-            placeholder="输入被试 ID 或记录编号"
+            placeholder="被试、记录或计划编号"
             value={query}
             disabled={busy}
             onChange={(event) => {
@@ -182,6 +183,7 @@ type RecordProps = {
 
 function RunRecord({ run, ...props }: RecordProps) {
   const [opened, setOpened] = useState(false);
+  const series = archivedSeries(run);
   return (
     <details
       className={styles.record}
@@ -194,6 +196,8 @@ function RunRecord({ run, ...props }: RecordProps) {
           <strong>{run.subjectId || '未登记被试'}</strong>
           <span className={styles.meta}>
             {flowLabels[run.kind] ?? run.kind} · {run.mode === 'formal' ? '正式' : '排练'}
+            {series &&
+              ` · 计划 ${series.seriesId.slice(0, 8)} · 第 ${series.round}/${series.rounds} 轮`}
             {canAssociateBdf(run) && (run.bdfFiles.length ? ' · BDF 已关联' : ' · BDF 待关联')}
           </span>
           <time dateTime={run.startedAt} title={new Date(run.startedAt).toLocaleString()}>
@@ -211,6 +215,7 @@ function RunRecord({ run, ...props }: RecordProps) {
 }
 
 function RunDetail({ run, userId, disabled, onBusyChange, onSaved, onDeleted }: RecordProps) {
+  const series = archivedSeries(run);
   return (
     <div className={styles.detail}>
       <dl className={styles.facts}>
@@ -240,6 +245,14 @@ function RunDetail({ run, userId, disabled, onBusyChange, onSaved, onDeleted }: 
         onSaved={onSaved}
       />
       <RunLogActions {...{ run, userId, disabled, onBusyChange, onDeleted }} />
+      {series && run.mode === 'formal' && run.status === 'completed' && (
+        <SeriesReportButton
+          {...{ userId, disabled, onBusyChange }}
+          runId={run.runId}
+          seriesId={series.seriesId}
+          rounds={series.rounds}
+        />
+      )}
       <p className={styles.runId}>
         记录编号 <code>{run.runId}</code>
       </p>

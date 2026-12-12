@@ -9,6 +9,8 @@ export type RecordingPlan = {
   condition?: 'natural_recovery' | 'regulation';
   method?: 'music' | 'video';
   session?: number;
+  seriesId?: string;
+  round?: number;
 };
 
 export type RecordingDestination = { path: string; fileName: string; runIndex: number };
@@ -22,6 +24,7 @@ export function recordingPlanKey(plan: RecordingPlan): string {
     plan.kind,
     effect ? plan.condition : null,
     effect && plan.condition === 'regulation' ? plan.method : null,
+    ...(effect && plan.seriesId ? [plan.seriesId, plan.round] : []),
   ]);
 }
 

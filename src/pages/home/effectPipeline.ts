@@ -87,6 +87,11 @@ function stageCopyFor(
         stageHint: '先在实验设置中确认被试、素材和测量方案，再开始本次评价。',
       };
     case 1:
+      if (state.sequencePending)
+        return {
+          stageTitle: '请先核对本轮计划',
+          stageHint: '在实验设置中完成本轮准备后再进入评价。',
+        };
       if (!state.preInductionRecordId)
         return { stageTitle: '记录观看前的感受', stageHint: SCALE_STAGE_HINT };
       return { stageTitle: '观看视频', stageHint: '准备好后开始播放，观看至结束' };

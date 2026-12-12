@@ -10,6 +10,19 @@ fn phase_started(conn: &Connection, input: &EventInput, name: &str) -> Result<bo
     ).map_err(|e|e.to_string())
 }
 
+pub fn require_measurement(conn: &Connection, run: &Run, name: &str) -> Result<(), String> {
+    let phase = match name {
+        "pre_induction_scale_submit" => "pre_induction",
+        "pre_scale_submit" => "baseline",
+        "post_scale_submit" => "post",
+        _ => return Ok(()),
+    };
+    if super::records::phase_record_id(conn, &run.run_id, phase)?.is_none() {
+        return Err("该时点的作答尚未保存。".into());
+    }
+    Ok(())
+}
+
 pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), String> {
     let name = input.event.as_str();
     if name == "trial_skip" && !super::is_development_rehearsal(&run.input.mode) {
@@ -108,17 +121,7 @@ pub fn validate(conn: &Connection, run: &Run, input: &EventInput) -> Result<(), 
         if name.ends_with("video_start") && !has("pre_induction_scale_submit") {
             return Err("请先提交诱发前评分。".into());
         }
-        let phase = match name {
-            "pre_induction_scale_submit" => Some("pre_induction"),
-            "pre_scale_submit" => Some("baseline"),
-            "post_scale_submit" => Some("post"),
-            _ => None,
-        };
-        if let Some(phase) = phase {
-            if super::records::phase_record_id(conn, &run.run_id, phase)?.is_none() {
-                return Err("该时点的作答尚未保存。".into());
-            }
-        }
+        require_measurement(conn, run, name)?;
         if name.ends_with("video_start") && (has("induction_video_end") || presented) {
             return Err("Induction was already presented or closed.".into());
         }

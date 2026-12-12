@@ -29,6 +29,7 @@ export function useEffectInductionPool(
   );
   return {
     inductionStatus,
+    pool,
     isLoading,
     calm: library.kind === 'ready' ? library.library.calm : null,
     musicOwner: request?.userId === userId ? userId : undefined,

@@ -2,10 +2,11 @@
 //! and the per-kind compute/render flows that used to live inline in the
 //! `export_effect_report` command in lib.rs.
 
-use crate::experiment;
 use crate::scale_records;
+use crate::{db::AppDb, experiment};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use std::io::Write;
 use std::path::{Component, PathBuf};
 
 #[derive(Debug, Deserialize)]
@@ -18,6 +19,8 @@ pub struct ExportEffectReportInput {
     pub(crate) path: String,
     baseline_record_id: Option<String>,
     post_record_id: Option<String>,
+    user_id: Option<String>,
+    run_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -25,6 +28,62 @@ pub struct ExportEffectReportInput {
 pub struct ExportEffectReportResult {
     pub path: String,
     pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exported_rounds: Option<usize>,
+}
+
+pub(crate) fn export_report(
+    db: &AppDb,
+    input: ExportEffectReportInput,
+) -> Result<ExportEffectReportResult, String> {
+    let path = resolve_export_path(&input.path)?;
+    let series = input.kind.trim() == "series";
+    let (content, exported_rounds) = if series {
+        if !matches!(input.format.as_deref(), None | Some("csv"))
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("csv"))
+            || path.components().any(
+                |part| matches!(part,Component::Normal(s) if s.to_string_lossy().contains(':')),
+            )
+        {
+            return Err("系列汇总请使用新的 .csv 文件名。".into());
+        }
+        let user = required_id("User", input.user_id.as_ref())?;
+        let run = required_id("Run", input.run_id.as_ref())?;
+        let (csv, count) =
+            db.with_conn(|conn| experiment::report::series_csv(conn, &user, &run))?;
+        (csv, Some(count))
+    } else {
+        (
+            db.with_conn(|conn| build_report_content(conn, input))?,
+            None,
+        )
+    };
+    // Filesystem I/O stays outside the shared database lock. A new series file must
+    // not truncate an existing destination, even if it is an alias of a raw BDF.
+    if series {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    "文件已存在，请选择新文件名。"
+                } else {
+                    "无法创建汇总文件，请检查目录。"
+                }
+            })?;
+        file.write_all(content.as_bytes())
+            .map_err(|_| "写入系列汇总失败，请检查目录。")?;
+    } else {
+        std::fs::write(&path, &content).map_err(|_| "Failed to write the report file.")?;
+    }
+    Ok(ExportEffectReportResult {
+        path: path.to_string_lossy().to_string(),
+        bytes: content.len() as u64,
+        exported_rounds,
+    })
 }
 
 /// Validates the destination chosen through the save dialog: absolute, no

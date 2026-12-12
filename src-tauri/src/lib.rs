@@ -240,24 +240,11 @@ async fn export_effect_report(
     db: State<'_, AppDb>,
     input: ExportEffectReportInput,
 ) -> Result<ExportEffectReportResult, AppError> {
-    let path = effect_reports::resolve_export_path(&input.path)?;
     let db = db.inner().clone();
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let content = db.with_conn(|conn| effect_reports::build_report_content(conn, input))?;
-
-        let bytes = content.len() as u64;
-        std::fs::write(&path, content)
-            .map_err(|_| "Failed to write the report file.".to_string())?;
-
-        Ok(ExportEffectReportResult {
-            path: path.to_string_lossy().to_string(),
-            bytes,
-        })
-    })
-    .await
-    .map_err(|_| "Failed to export the report.".to_string())?
-    .map_err(AppError)
+    tauri::async_runtime::spawn_blocking(move || effect_reports::export_report(&db, input))
+        .await
+        .map_err(|_| "Failed to export the report.".to_string())?
+        .map_err(AppError)
 }
 
 #[derive(Debug, Deserialize)]

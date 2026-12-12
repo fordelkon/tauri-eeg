@@ -29,6 +29,7 @@ export type ExperimentRun = {
   startedAt: string;
   endedAt: string | null;
   protocolVersion: string;
+  materials?: unknown;
   eventMappingVersion: string;
   externalRecordingConfirmedAt: string | null;
   expectedRecordingName: string | null;

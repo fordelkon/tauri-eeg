@@ -236,6 +236,23 @@ pub(crate) fn save_measurement(
         if !started {
             return Err("该评分时点尚未开始。".into());
         }
+        if run.protocol_version == super::effect_sequence::VERSION {
+            let skipped = phase == "post"
+                && tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM experiment_events
+                 WHERE run_id=?1 AND event='trial_skip'
+                   AND (phase_id=?1||':condition_skip' OR phase_id GLOB ?1||':condition:*'))",
+                        [run_id],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .map_err(|err| err.to_string())?;
+            if input.regulation_skipped != skipped
+                || input.duration_minutes.map(|m| m as f64) != run.input.duration_minutes
+            {
+                return Err("本轮评分的调控时长或跳过状态与已记录事件不符。".into());
+            }
+        }
         let record = scale_records::save_scale_record(&tx, input)?;
         tx.execute(
             "INSERT INTO experiment_scales (record_id,run_id,measurement_time) VALUES (?1,?2,?3)",

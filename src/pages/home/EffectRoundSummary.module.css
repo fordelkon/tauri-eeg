@@ -1,0 +1,35 @@
+.summary {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid var(--ee-line);
+  border-radius: var(--ee-radius-card);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.summary p,
+.summary h3 {
+  margin: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.progress {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.progress li {
+  flex: 1;
+  height: 5px;
+  background: var(--ee-line);
+  border-radius: 3px;
+}
+.progress [data-done='true'] {
+  background: var(--ee-warm);
+}

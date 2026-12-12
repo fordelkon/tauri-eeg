@@ -2,16 +2,16 @@ use super::{types::EVENT_CODES, write_export};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(pub(super) PathBuf);
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir(&dir).unwrap();
         Self(dir)
     }
 
-    fn recording(&self, codes: &[u8]) -> PathBuf {
+    pub(super) fn recording(&self, codes: &[u8]) -> PathBuf {
         // 2 records with different samples/channel. Status is deliberately
         // not last. The second pulse crosses a data record boundary.
         let mut bytes = vec![b' '; 1024];
@@ -58,7 +58,7 @@ impl Fixture {
         assert_eq!(bytes, std::fs::read(path).unwrap());
         result
     }
-    fn read(&self, path: &str) -> String {
+    pub(super) fn read(&self, path: &str) -> String {
         std::fs::read_to_string(self.0.join(path)).unwrap()
     }
 }

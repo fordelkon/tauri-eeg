@@ -12,6 +12,12 @@
 
 `useEffectEvaluationFlow.ts` 为执行模块提供存储、身份认证、时钟、进程间通信（IPC）、量表、素材和报告等依赖，并订阅其状态。`EffectEvaluation.tsx` 负责对话框、焦点、布局和页面呈现。
 
+### 多轮效果评价
+
+- `effectSequencePlanner.ts` 在准备页按组抽取并核验素材，`effectSequence.ts` 校验持久化计划及每轮的账号、素材 ID 与路径。切换轮次会清空本轮评分与时钟。正式下一轮先回准备页，重新核对当前计划、预留文件和录制确认。排练可在轮间休息后直接继续。
+- `EffectSequencePlayer.tsx` 只挂载当前和下一段媒体，`effectSequencePlayback.ts` 管理单段监听器、起播、截止和停滞检测。`effectSegmentExecution.ts` 只接受当前阶段与序号的事件，等待当前片段结束标记确认后再放行下一段。发生错误立即停止推进。`effectEventQueue.ts` 串行传输并去重；片段预载不启动时间窗。
+- 每轮在 `experiment_start` 的 `materials` 中冻结当前轮次及媒体顺序。`effect_sequence.rs` 在 Rust 工作线程按计划校验每个边界，复用相同规则检查 BDF 导出。三次 DEQ 各绑定同一 run，系列 CSV 按账号、被试和计划汇总完整正式轮次。旧单素材路径保留原始码序和导出格式。
+
 ## 逐试次范式
 
 `src/paradigm/paradigmExecution.ts` 管理阶段状态转换、当前操作、试次块的放行条件、跳过与中止操作的协调，以及整次运行的结束。媒体回调携带界面渲染时的阶段和试次序号；若与当前试次不符，模块会忽略该回调。

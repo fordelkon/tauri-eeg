@@ -5,25 +5,27 @@ import { readExperimentPreferences, writeExperimentPreferences } from '../../exp
 import { getPreparationReadiness, type ExperimentDestination } from '../../experiment/preparation';
 import { loadParadigmVideoLibrary } from '../../paradigm/paradigmApi';
 import { readStoredLibraryRootPath } from '../../paradigm/paradigmStorage';
-import { readStoredSubjectId, writeStoredSubjectId } from '../../storage/currentSubject';
+import { writeStoredSubjectId } from '../../storage/currentSubject';
 import { useAuth } from '../../auth/AuthContext';
 import {
   recordingPlanKey,
   reserveRecordingPath,
   triggerCheckPath,
 } from '../../experiment/recordingPath';
-import type { ParadigmSessionKind } from '../../paradigm/types';
+import type { ParadigmSessionKind, ParadigmVideoLibrary } from '../../paradigm/types';
 import PreparationReview from './PreparationReview';
 import PreparationNavigation from './PreparationNavigation';
 import PreparationMaterials from './PreparationMaterials';
 import PreparationConnection from './PreparationConnection';
-import RecordingPathControl from './RecordingPathControl';
+import PreparationRecording from './PreparationRecording';
+import PreparationSequence from './PreparationSequence';
+import { usePreparationSequence } from './usePreparationSequence';
 import { isTauriAvailable } from '../../ui/tauriEnvironment';
 import { describeFriendlyError } from '../../ui/friendlyError';
 import PreparationArchive from './PreparationArchive';
 import ParadigmSessionPanel from '../../paradigm/ParadigmSessionPanel';
-import { createEffectEvaluationFlowState, readFlowStateFromStorage } from './effectEvaluationFlow';
-import { prepareEffectHandoff, type EffectPreparationDraft } from './effectPreparationHandoff';
+import { prepareEffectHandoff } from './effectPreparationHandoff';
+import { usePreparationDraft } from './usePreparationDraft';
 import PreparationPlan from './PreparationPlan';
 import styles from './ExperimentSettings.module.css';
 import guide from './ExperimentPreparation.module.css';
@@ -38,35 +40,39 @@ export default function ExperimentSettings() {
   const { currentUser } = useAuth();
   const [paradigmKind, setParadigmKind] = useState<ParadigmSessionKind>('personal_calibration');
   const [stage, setStage] = useState<'settings' | 'paradigm'>('settings');
-  const [step, setStep] = useState(0);
+  const [error, setError] = useState('');
+  const {
+    effectDraft,
+    preferences,
+    setPreferences,
+    updateEffectDraft,
+    savePreferences,
+    reviewError,
+  } = usePreparationDraft(currentUser, setError);
   const [destination, setDestination] = useState<ExperimentDestination>('effect');
-  const [effectDraft, setEffectDraft] = useState<EffectPreparationDraft>(() => {
-    const saved = readFlowStateFromStorage(window.sessionStorage);
-    return saved && saved.subjectId.trim() && !saved.runId && saved.step <= 1
-      ? saved
-      : {
-          ...createEffectEvaluationFlowState(),
-          subjectId:
-            currentUser && /^sub-[a-z0-9]+$/i.test(currentUser.username)
-              ? currentUser.username
-              : readStoredSubjectId(),
-        };
-  });
+  const continuing = (effectDraft.sequence?.round ?? 1) > 1;
+  const [step, setStep] = useState(continuing ? 3 : 0);
   const [status, setStatus] = useState(emptyStatus);
   const [ports, setPorts] = useState<TriggerPort[]>([]);
   const [port, setPort] = useState('');
-  const [preferences, setPreferences] = useState(readExperimentPreferences);
   const [library, setLibrary] = useState(readStoredLibraryRootPath);
-  const [validatedLibrary, setValidatedLibrary] = useState('');
+  const [validatedLibrary, setValidatedLibrary] = useState<ParadigmVideoLibrary | null>(null);
   const [librarySummary, setLibrarySummary] = useState('');
   const [notice, setNotice] = useState('');
-  const [error, setError] = useState('');
   const [busyKey, setBusyKey] = useState('');
   const busy = busyKey !== '';
   const desktop = isTauriAvailable();
   const locked = busy || Boolean(status.activeRunId);
   const formal = !__EXPERIMENT_DEV__ || preferences.mode === 'formal';
   const destinationLabel = destination === 'effect' ? '效果评价' : '逐试次范式';
+  const sequence = destination === 'effect' && !!effectDraft.options;
+  const schedule = usePreparationSequence(
+    effectDraft,
+    sequence ? validatedLibrary : null,
+    currentUser?.id ?? '',
+    step > 0,
+  );
+  const awaitingPlan = sequence && (!schedule.plan || !!reviewError);
   const plan = {
     userId: currentUser?.id ?? '',
     subjectId: effectDraft.subjectId.trim(),
@@ -74,11 +80,15 @@ export default function ExperimentSettings() {
     ...(destination === 'effect' && {
       condition: effectDraft.condition,
       method: effectDraft.condition === 'regulation' ? effectDraft.method : undefined,
+      seriesId: schedule.plan?.seriesId,
+      round: schedule.plan?.round,
     }),
   };
   const planKey = recordingPlanKey(plan);
   const preparedPath =
-    preferences.recordingPlanKey === planKey ? preferences.expectedRecordingName : '';
+    !awaitingPlan && preferences.recordingPlanKey === planKey
+      ? preferences.expectedRecordingName
+      : '';
   const confirmed = Boolean(preparedPath && preferences.externalRecordingConfirmed);
   const readiness = getPreparationReadiness({
     subjectId: plan.subjectId,
@@ -86,11 +96,16 @@ export default function ExperimentSettings() {
     desktop,
     connected: status.connected,
     triggerTested: status.tested,
-    libraryValidated: validatedLibrary !== '' && validatedLibrary === library.trim(),
+    libraryValidated: !!validatedLibrary,
     externalRecordingConfirmed: confirmed,
     activeRunId: status.activeRunId,
   });
-  const subjectMissing = readiness.steps.plan === 'pending';
+  if (awaitingPlan && validatedLibrary) {
+    readiness.canEnter = false;
+    readiness.steps.review = readiness.steps.materials = 'pending';
+    readiness.blockers.push(reviewError || schedule.error || '请等待素材计划检查完成。');
+  }
+  const pathBlocked = readiness.steps.plan === 'pending' || awaitingPlan;
   const { canEnter } = readiness;
   const current = steps[step];
   const paradigm = useParadigmSessionStatus();
@@ -142,7 +157,7 @@ export default function ExperimentSettings() {
         void loadParadigmVideoLibrary(storedLibrary)
           .then((loaded) => {
             if (libraryCurrent()) {
-              setValidatedLibrary(loaded.valid ? storedLibrary : '');
+              setValidatedLibrary(loaded.valid ? loaded : null);
               setLibrarySummary(loaded.valid ? '已检查保存的素材库。' : '素材库需要重新验证。');
             }
           })
@@ -154,34 +169,10 @@ export default function ExperimentSettings() {
       mounted = false;
     };
   }, [desktop, refresh]);
-  const savePreferences = (next: typeof preferences) => {
-    try {
-      setPreferences(writeExperimentPreferences(next));
-    } catch (failure) {
-      setError(describeFriendlyError(failure, '写入实验偏好'));
-    }
-  };
-  const invalidateRecording = (mode = preferences.mode) => {
-    savePreferences({
-      ...preferences,
-      mode,
-      recordingPlanKey: undefined,
-      expectedRecordingName: '',
-      externalRecordingConfirmed: false,
-    });
-  };
-  const updateEffectDraft = (patch: Partial<EffectPreparationDraft>) => {
-    if (
-      Object.entries(patch).some(
-        ([key, value]) => effectDraft[key as keyof EffectPreparationDraft] !== value,
-      )
-    )
-      invalidateRecording();
-    setEffectDraft((current) => ({ ...current, ...patch }));
-  };
   const copyPath = (test: boolean) =>
     perform('recordingPath', '准备保存路径', async () => {
       if (!plan.subjectId || !plan.userId) throw new Error('请先填写被试 ID。');
+      if (awaitingPlan) throw new Error('请先核对素材计划。');
       const path = preparedPath || (await reserveRecordingPath(plan)).path;
       if (!preparedPath) {
         const next = {
@@ -210,7 +201,7 @@ export default function ExperimentSettings() {
   const enterExperiment = () => {
     if (!canEnter || busy) return '请先完成准备并核对当前设置。';
     if (destination === 'effect') {
-      if (!prepareEffectHandoff(effectDraft)) {
+      if (!prepareEffectHandoff({ ...effectDraft, sequence: schedule.plan })) {
         const reason = '未能交接本次配置。请检查当前评价是否已结束，然后重试。';
         setError(reason);
         return reason;
@@ -332,18 +323,15 @@ export default function ExperimentSettings() {
             </div>
             {step === 0 && (
               <PreparationPlan
-                {...{ destination, paradigmKind, effectDraft, updateEffectDraft, locked }}
+                {...{ destination, paradigmKind, effectDraft, updateEffectDraft }}
+                locked={locked || continuing}
                 mode={preferences.mode}
-                onMode={invalidateRecording}
+                onMode={(mode) => updateEffectDraft({}, mode)}
                 onKind={(kind) => {
-                  invalidateRecording();
-                  setParadigmKind(kind);
+                  if (updateEffectDraft({})) setParadigmKind(kind);
                 }}
                 onDestination={(next) => {
-                  if (next !== destination) {
-                    invalidateRecording();
-                    setDestination(next);
-                  }
+                  if (next !== destination && updateEffectDraft({})) setDestination(next);
                 }}
               />
             )}
@@ -363,7 +351,7 @@ export default function ExperimentSettings() {
                   setNotice,
                   busyClass,
                   preparedPath,
-                  subjectMissing,
+                  pathBlocked,
                   copyPath,
                 }}
               />
@@ -381,54 +369,36 @@ export default function ExperimentSettings() {
                   librarySummary,
                   setLibrarySummary,
                   setValidatedLibrary,
+                  sequence,
                   destination,
                   perform,
                   busyClass,
                 }}
               />
             )}
+            {sequence && (
+              <PreparationSequence
+                draft={effectDraft}
+                {...{ schedule, step, locked, formal, goToStep }}
+                onRedraw={() => {
+                  if (schedule.plan && !updateEffectDraft({})) return;
+                  schedule.redraw(schedule.plan);
+                }}
+                onEnd={() => {
+                  if (updateEffectDraft({ options: undefined })) goToStep(0);
+                }}
+              />
+            )}
             {step === 3 && (
-              <>
-                {formal ? (
-                  <>
-                    <RecordingPathControl
-                      path={preparedPath}
-                      disabled={locked || !desktop || subjectMissing}
-                      onCopy={() => void copyPath(false)}
-                    />
-                    <p className={guide.introduction}>
-                      在 ActiView 使用此路径开始保存。确认绿色 Saving，且 Total Saved [sec]
-                      持续增加。
-                    </p>
-                    <label className={`${styles.check} ${guide.recordingCheck}`}>
-                      <input
-                        type="checkbox"
-                        disabled={locked || !preparedPath}
-                        checked={confirmed}
-                        onChange={(event) =>
-                          savePreferences({
-                            ...preferences,
-                            externalRecordingConfirmed: event.target.checked,
-                          })
-                        }
-                      />
-                      我已在 ActiView 启动本次 BDF 保存
-                    </label>
-                    <p className={styles.muted}>
-                      更换被试或实验配置后，请使用新路径并重新确认保存。
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className={guide.introduction}>
-                      排练不要求 ActiView 保存，可以继续核对实验。
-                    </p>
-                    <p className={styles.muted}>
-                      若想验证硬件入标，先在 ActiView 保存短 BDF，再回到“连接与测试”发送 254。
-                    </p>
-                  </>
-                )}
-              </>
+              <PreparationRecording
+                {...{ formal, confirmed }}
+                locked={locked || !desktop || pathBlocked}
+                path={preparedPath}
+                onCopy={() => void copyPath(false)}
+                onConfirmation={(externalRecordingConfirmed) =>
+                  savePreferences({ ...preferences, externalRecordingConfirmed })
+                }
+              />
             )}
             {step === 4 && (
               <PreparationReview
@@ -446,9 +416,9 @@ export default function ExperimentSettings() {
                 }}
               />
             )}
-            {error && (
+            {(reviewError || error) && (
               <p className={styles.errorMessage} role="alert">
-                {error}
+                {reviewError || error}
               </p>
             )}
             {notice && (
