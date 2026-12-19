@@ -25,12 +25,14 @@ describe('EffectEvaluation wiring contract', () => {
     );
   });
 
-  test('opens the same DEQ dialog at each measurement point', () => {
+  test('passes the current phase and target emotion into the rating dialog', () => {
     const page = readText(pageUrl);
     for (const phase of ['pre_induction', 'baseline', 'post']) {
       expect(page).toContain(`renderScalePanel('${phase}')`);
     }
-    expect(readText(panelsUrl)).toContain('<DeqRatingDialog');
+    expect(readText(panelsUrl)).toContain('<PhaseRatingDialog');
+    expect(readText(panelsUrl)).toContain('emotion={state.emotion}');
+    expect(readText(panelsUrl)).toContain('phase={phase}');
     expect(page).toContain('useConfirmDialog()');
   });
 });
@@ -55,14 +57,16 @@ describe('subject passthrough contract', () => {
 });
 
 describe('strong duration constraint (R3 contract)', () => {
-  test('locks the finish exit until zero and routes early exits through a confirmed skip', () => {
+  test('locks the video finish until zero and gates fixation shortcuts by run mode', () => {
     const pageSource = readText(pageUrl);
     const panelsSource = readText(panelsUrl);
     const hookSource = readText(new URL('./useEffectEvaluationFlow.ts', import.meta.url));
 
     expect(pageSource).toContain('flow.regulationFinishMode()');
-    expect(panelsSource).toContain("disabled={state.interrupted || finishMode.mode !== 'finish'}");
-    expect(pageSource).toContain('title: `跳过剩余${windowNoun}时长？`');
+    expect(pageSource).toContain("if (finishMode.mode === 'finish')");
+    expect(panelsSource).toContain('onSkip={() => void flow.skipRemainingRegulation()}');
+    const fixation = readText(new URL('./EffectRestFixation.tsx', import.meta.url));
+    expect(fixation).toContain('started && canUseRehearsalTools(state.runMode)');
     expect(pageSource).toContain("const windowNoun = isNaturalRecovery ? '静息' : '调控'");
     expect(pageSource).toContain('destructive: true');
     expect(hookSource).toContain('skipRemainingRegulation');
@@ -156,8 +160,7 @@ describe('six-step flow & condition split (R6 contract)', () => {
     expect(panelsSource).toContain("'开始静息'");
     expect(panelsSource).toContain('<EffectRestFixation');
     expect(panelsSource).toContain('onElapsed={() => void flow.finishRegulation()}');
-    expect(panelsSource).toContain('flow.openRegulationPage');
-    expect(panelsSource).toMatch(/isNaturalRecovery \? null : \(\s*<button/);
+    expect(panelsSource).not.toContain('flow.openRegulationPage');
     expect(flowSource).toContain("state.condition !== 'regulation'");
   });
 
@@ -232,7 +235,7 @@ describe('embedded regulation player (condition node contract)', () => {
     expect(panelsSource).toContain('<EffectFullscreenVideoRegulation');
     expect(panelsSource).toContain("state.method === 'video' && !isNaturalRecovery");
     expect(panelsSource).toContain("!isNaturalRecovery && state.method === 'music'");
-    expect(panelsSource).toContain('remainingSeconds={isWindowElapsed ? 0 : null}');
+    expect(panelsSource).toContain('onElapsed={() => void flow.finishRegulation()}');
     expect(fullscreenSource).toContain('<ParticipantVideoStage');
     expect(fullscreenSource).toContain('silent');
     const fullscreenHookSource = readText(
@@ -254,13 +257,15 @@ describe('embedded regulation player (condition node contract)', () => {
     expect(panelsSource).toContain('flow.regulationPoolStatus');
   });
 
-  test('the player pauses at zero through the pure to-zero rule', () => {
+  test('music pauses before the fixation screen advances to the final measurement', () => {
     const playerSource = readText(new URL('./EffectRegulationPlayer.tsx', import.meta.url));
     const modelSource = readText(new URL('./effectRegulationPlayerModel.ts', import.meta.url));
     const musicHistorySource = readText(new URL('./useMusicHistory.ts', import.meta.url));
 
     expect(modelSource).toContain('export function shouldPauseAt(');
-    expect(playerSource).toContain('remainingSeconds === 0 || interrupted');
+    expect(playerSource).toContain('<EffectRestFixation');
+    expect(playerSource).toContain('onElapsed={() => stop(onElapsed)}');
+    expect(playerSource).toContain('audioRef.current?.pause()');
     const preflight = readText(new URL('./useEffectRegulationPool.ts', import.meta.url));
     expect(preflight).toContain('useMusicHistory({');
     expect(preflight).not.toContain('useMaterialLibrary(');
@@ -325,8 +330,8 @@ describe('timeline / stage / review layout contract', () => {
     );
     expect(panelsSource).toContain('进入全屏准备');
     expect(panelsSource).toContain('stageSecondaryRow');
-    expect(panelsSource).toContain('secondaryActionDanger');
-    expect(panelsSource).toContain('跳过剩余时长…');
+    expect(panelsSource).not.toContain('跳过剩余时长…');
+    expect(panelsSource).not.toContain('结束调控，进行复测');
     expect(pageSource).toContain('stageFooterRow');
     expect(pageSource).toContain('重置流程');
   });
@@ -351,7 +356,7 @@ describe('usability/operability fixes (audit contract)', () => {
   });
 
   test('a submission keeps its answers while saving', () => {
-    const source = readText(new URL('../../mentalScale/DeqRatingDialog.tsx', import.meta.url));
+    const source = readText(new URL('../../mentalScale/PhaseRatingDialog.tsx', import.meta.url));
     expect(source).toContain('onClose={isSubmitting ? undefined : onClose}');
     expect(source).toContain('await onComplete');
     expect(source).toContain('draft.clear');

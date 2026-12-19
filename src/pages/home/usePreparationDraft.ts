@@ -3,6 +3,7 @@ import { readExperimentPreferences, writeExperimentPreferences } from '../../exp
 import { describeFriendlyError } from '../../ui/friendlyError';
 import {
   readEffectDraft,
+  reviseSingleHandoff,
   updatePendingSequence,
   type EffectPreparationDraft,
 } from './effectPreparationHandoff';
@@ -40,11 +41,15 @@ export function usePreparationDraft(
   ): boolean {
     if (!savePreferences({ mode, expectedRecordingName: '', externalRecordingConfirmed: false }))
       return false;
-    if (effectDraft.sequence && !updatePendingSequence(effectDraft.sequence.seriesId, 'discard')) {
-      setError('未能清除未开始的计划，请核对当前实验。');
+    const next = { ...effectDraft, ...patch, sequence: undefined };
+    const revised = effectDraft.sequence
+      ? updatePendingSequence(effectDraft.sequence.seriesId, 'discard')
+      : reviseSingleHandoff(next);
+    if (!revised) {
+      setError('未能更新未开始的计划，请核对当前实验。');
       return false;
     }
-    setEffectDraft((current) => ({ ...current, ...patch, sequence: undefined }));
+    setEffectDraft(next);
     return true;
   }
   return {

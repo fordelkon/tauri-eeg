@@ -1,6 +1,7 @@
 // Exercise the actual UI with simulated IPC; never send hardware pulses.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
+const { assertAnxietyForm } = require('./effect-phase-ratings.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -118,17 +119,17 @@ async function main() {
       await step('核对并进入');
       await enter.click();
       await page.getByRole('button', {name: '填写观看前感受'}).click();
-      const deq = page.getByRole('dialog', {name: '此刻的情绪感受'});
-      await deq.waitFor();
-      assert.equal(await deq.locator('fieldset').count(), 12);
-      assert.equal(await deq.getByRole('button', {name: /一键填写|跳过/}).count(), 0);
+      const rating = page.getByRole('dialog', {name: '此刻的情绪感受'});
+      await rating.waitFor();
+      await assertAnxietyForm(rating, '诱发前');
+      assert.equal(await rating.getByRole('button', {name: /一键填写|跳过/}).count(), 0);
       await page.keyboard.press('Control+Shift+s');
-      assert.equal(await deq.getByRole('button', {name: '提交评分'}).isDisabled(), true);
+      assert.equal(await rating.getByRole('button', {name: '提交评分'}).isDisabled(), true);
       const run = await page.evaluate(() => window.__BIOSEMI_CALLS__.find(c => c.command === 'experiment_start').args.input);
       assert.equal(run.mode, 'formal');
       assert.equal(run.externalRecordingConfirmed, true);
       assert.deepEqual(errors, []);
-      console.log('Verified release preparation, hardware and BDF gates, formal run and required DEQ with simulated IPC.');
+      console.log('Verified release preparation, hardware and BDF gates, formal run and required ratings with simulated IPC.');
       return;
     }
     assert.equal(await page.getByLabel('被试 ID', {exact:true}).inputValue(),'sub-001');

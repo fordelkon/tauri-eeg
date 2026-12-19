@@ -1,26 +1,57 @@
-use super::model::{SaveScaleRecordInput, ScaleRecord, PHASE_BASELINE, PHASE_POST};
+use super::model::{SaveScaleRecordInput, ScaleRecord};
 use super::queries::parse_dimension_scores;
 use serde::Serialize;
 
 pub const DEQ_SCALE_ID: &str = "deq_zh_state_12_v1";
+pub const DEQ_TARGET_SCALE_ID: &str = "deq_zh_target_4_v1";
 pub const PHASE_PRE_INDUCTION: &str = "pre_induction";
-pub const DEQ_ITEMS: [(&str, [&str; 4]); 3] = [
+type Subscale = (&'static str, [&'static str; 4]);
+pub const DEQ_ITEMS: [Subscale; 3] = [
     ("anxiety", ["dread", "anxiety", "worry", "nervous"]),
     ("sadness", ["sad", "empty", "grief", "lonely"]),
     ("fear", ["scared", "panic", "terror", "fear"]),
 ];
 
+fn subscales(scale_id: &str, emotion: Option<&str>) -> Result<&'static [Subscale], String> {
+    match scale_id {
+        DEQ_SCALE_ID => Ok(&DEQ_ITEMS),
+        DEQ_TARGET_SCALE_ID => {
+            let target = super::evaluation::target_dimension(emotion)?;
+            DEQ_ITEMS
+                .iter()
+                .find(|(name, _)| *name == target)
+                .map(std::slice::from_ref)
+                .ok_or_else(|| "Unknown DEQ subscale.".into())
+        }
+        _ => Err("Unsupported DEQ version.".into()),
+    }
+}
+
+fn check_measured_dimensions(
+    scales: &[Subscale],
+    measured: Option<&[String]>,
+) -> Result<(), String> {
+    if let [(target, _)] = scales {
+        if !matches!(measured, Some([name]) if name == *target) {
+            return Err("Measured dimension does not match the DEQ target.".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn validate_deq(input: &SaveScaleRecordInput) -> Result<(), String> {
+    let scales = subscales(input.scale_id.trim(), input.emotion.as_deref())?;
+    check_measured_dimensions(scales, input.measured_dimensions.as_deref())?;
     let items = input
         .raw_answers
         .get("deq")
         .and_then(|v| v.as_object())
-        .filter(|items| items.len() == 12)
-        .ok_or("DEQ requires twelve item responses.")?;
-    if input.raw_answers["timeframe"] != "now" || input.dimension_scores.len() != DEQ_ITEMS.len() {
+        .filter(|items| items.len() == scales.len() * 4)
+        .ok_or("DEQ requires all four items of each selected subscale.")?;
+    if input.raw_answers["timeframe"] != "now" || input.dimension_scores.len() != scales.len() {
         return Err("Invalid DEQ timeframe or dimensions.".into());
     }
-    for (dimension, keys) in DEQ_ITEMS {
+    for &(dimension, keys) in scales {
         let mut total = 0;
         for key in keys {
             total += items
@@ -47,28 +78,36 @@ pub struct EmotionChange {
     pub condition_change: f64,
 }
 
-pub fn emotion_changes(
+impl EmotionChange {
+    pub(super) fn new(dimension: &str, pre_induction: f64, baseline: f64, post: f64) -> Self {
+        Self {
+            dimension: dimension.into(),
+            pre_induction,
+            baseline,
+            post,
+            induction_change: baseline - pre_induction,
+            condition_change: post - baseline,
+        }
+    }
+}
+
+pub(super) fn emotion_changes(
     first: &ScaleRecord,
     baseline: &ScaleRecord,
     post: &ScaleRecord,
 ) -> Result<Vec<EmotionChange>, String> {
-    if first.phase != PHASE_PRE_INDUCTION
-        || baseline.phase != PHASE_BASELINE
-        || post.phase != PHASE_POST
-        || [first, baseline, post].iter().any(|r| {
-            r.scale_id != DEQ_SCALE_ID
-                || r.user_id != first.user_id
-                || r.subject_id != first.subject_id
-                || r.condition != first.condition
-                || r.emotion != first.emotion
-        })
-    {
-        return Err("DEQ requires three matching measurements from the same experiment.".into());
-    }
-    let scores = [first, baseline, post].map(|r| parse_dimension_scores(&r.dimension_scores));
+    let scales = subscales(&first.scale_id, first.emotion.as_deref())?;
+    let scores = [first, baseline, post].map(|r| {
+        check_measured_dimensions(scales, r.measured_dimensions.as_deref())?;
+        let values = parse_dimension_scores(&r.dimension_scores)?;
+        if values.len() != scales.len() {
+            return Err("Stored scores do not match the DEQ version.".to_string());
+        }
+        Ok(values)
+    });
     let [a, b, c] = scores;
     let (a, b, c) = (a?, b?, c?);
-    DEQ_ITEMS
+    scales
         .iter()
         .map(|(dim, _)| {
             let values = [&a, &b, &c].map(|s| {
@@ -78,66 +117,7 @@ pub fn emotion_changes(
                     .ok_or("Invalid stored DEQ dimension score.")
             });
             let [t0, t1, t2] = values;
-            let (pre_induction, baseline, post) = (t0?, t1?, t2?);
-            Ok(EmotionChange {
-                dimension: dim.to_string(),
-                pre_induction,
-                baseline,
-                post,
-                induction_change: baseline - pre_induction,
-                condition_change: post - baseline,
-            })
+            Ok(EmotionChange::new(dim, t0?, t1?, t2?))
         })
         .collect()
-}
-
-pub fn export_deq(
-    first: &ScaleRecord,
-    baseline: &ScaleRecord,
-    post: &ScaleRecord,
-    csv: bool,
-) -> Result<String, String> {
-    use super::report::{csv_field, CSV_BOM};
-    let changes = emotion_changes(first, baseline, post)?;
-    let exported_at = chrono::Utc::now().to_rfc3339();
-    if csv {
-        let mut lines = vec!["subject_id,scale_id,emotion,condition,duration_minutes,regulation_skipped,dimension,pre_induction,baseline,post,induction_change,condition_change,pre_induction_record_id,baseline_record_id,post_record_id,pre_induction_created_at,baseline_created_at,post_created_at,exported_at".to_string()];
-        for change in changes {
-            lines.push(
-                [
-                    csv_field(post.subject_id.as_deref().unwrap_or("")),
-                    DEQ_SCALE_ID.to_owned(),
-                    csv_field(post.emotion.as_deref().unwrap_or("")),
-                    csv_field(post.condition.as_deref().unwrap_or("")),
-                    post.duration_minutes
-                        .map(|v| v.to_string())
-                        .unwrap_or_default(),
-                    post.regulation_skipped.to_string(),
-                    change.dimension,
-                    change.pre_induction.to_string(),
-                    change.baseline.to_string(),
-                    change.post.to_string(),
-                    change.induction_change.to_string(),
-                    change.condition_change.to_string(),
-                    first.id.clone(),
-                    baseline.id.clone(),
-                    post.id.clone(),
-                    first.created_at.clone(),
-                    baseline.created_at.clone(),
-                    post.created_at.clone(),
-                    exported_at.clone(),
-                ]
-                .join(","),
-            );
-        }
-        return Ok(format!("{CSV_BOM}{}", lines.join("\r\n")));
-    }
-    serde_json::to_string_pretty(&serde_json::json!({
-        "scaleId":DEQ_SCALE_ID, "subjectId":post.subject_id, "emotion":post.emotion, "condition":post.condition,
-        "durationMinutes":post.duration_minutes, "regulationSkipped":post.regulation_skipped,
-        "preInductionRecordId":first.id, "baselineRecordId":baseline.id, "postRecordId":post.id,
-        "preInductionCreatedAt":first.created_at,"baselineCreatedAt":baseline.created_at,"postCreatedAt":post.created_at,
-        "preInductionRawAnswers":first.raw_answers.value()?,"baselineRawAnswers":baseline.raw_answers.value()?,
-        "postRawAnswers":post.raw_answers.value()?,"emotionChanges":changes,"exportedAt":exported_at
-    })).map_err(|e| e.to_string())
 }

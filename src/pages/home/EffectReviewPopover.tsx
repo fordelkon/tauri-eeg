@@ -3,6 +3,7 @@ import {
   EFFECT_FLOW_STEPS,
   type EffectEvaluationFlowState,
   labelForCondition,
+  formatConditionDuration,
 } from './effectEvaluationFlow';
 import type { EffectReviewTarget } from './EffectTimeline';
 import styles from './EffectEvaluation.module.css';
@@ -59,7 +60,9 @@ export function EffectReviewPopover({
               <span className={styles.configChip}>被试 {state.subjectId.trim() || '未填写'}</span>
               {!isNaturalRecovery ? <span className={styles.configChip}>{methodLabel}</span> : null}
               <span className={styles.configChip}>{labelForCondition(state.condition)}</span>
-              <span className={styles.configChip}>时长 {state.durationMinutes} 分钟</span>
+              <span className={styles.configChip}>
+                时长 {formatConditionDuration(state.durationMinutes)}
+              </span>
             </>
           ) : null}
           {step === 1 && state.preInductionRecordId && (
@@ -78,7 +81,9 @@ export function EffectReviewPopover({
                   to answer: which condition ran (and on which media). */}
               <span className={styles.configChip}>{labelForCondition(state.condition)}</span>
               {!isNaturalRecovery ? <span className={styles.configChip}>{methodLabel}</span> : null}
-              <span className={styles.configChip}>时长 {state.durationMinutes} 分钟</span>
+              <span className={styles.configChip}>
+                时长 {formatConditionDuration(state.durationMinutes)}
+              </span>
               {state.runId ? (
                 <span className={styles.configChip} title={state.runId}>
                   实验 Run {`${state.runId.slice(0, 8)}…`}

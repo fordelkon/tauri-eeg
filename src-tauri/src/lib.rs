@@ -27,7 +27,7 @@ use python_client::{
 };
 use python_service::PythonServiceManager;
 use scale_records::{SaveScaleRecordInput, ScaleRecord};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tauri::State;
 use uuid::Uuid;
 
@@ -140,13 +140,6 @@ struct ComputeRegulationEffectInput {
     post_record_id: String,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RegulationEffectResult {
-    subject_id: Option<String>,
-    emotion_changes: Vec<scale_records::EmotionChange>,
-}
-
 #[tauri::command]
 async fn save_scale_record(
     db: State<'_, AppDb>,
@@ -199,7 +192,7 @@ async fn delete_scale_record(
 async fn compute_regulation_effect(
     db: State<'_, AppDb>,
     input: ComputeRegulationEffectInput,
-) -> Result<RegulationEffectResult, AppError> {
+) -> Result<scale_records::EffectScores, AppError> {
     let db = db.inner().clone();
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -207,10 +200,7 @@ async fn compute_regulation_effect(
             let baseline = scale_records::get_scale_record(conn, input.baseline_record_id.trim())?;
             let post = scale_records::get_scale_record(conn, input.post_record_id.trim())?;
             let first = experiment::report::pre_induction_for_pair(conn, &baseline, &post)?;
-            Ok(RegulationEffectResult {
-                emotion_changes: scale_records::emotion_changes(&first, &baseline, &post)?,
-                subject_id: post.subject_id,
-            })
+            scale_records::effect_scores(&first, &baseline, &post)
         })
     })
     .await

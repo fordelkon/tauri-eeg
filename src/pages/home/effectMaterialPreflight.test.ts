@@ -16,9 +16,10 @@ describe('effect material preflight before run creation', () => {
   });
 
   it.each(['failed', 'empty', 'loading'] as const)(
-    'blocks %s music without exposing media',
+    'allows generation for a single run with %s history but requires a ready playlist for a series',
     (status) => {
-      const result = checkEffectMaterials(induction, 'music', calm, status);
+      expect(checkEffectMaterials(induction, 'music', missing, status)).toBe(induction);
+      const result = checkEffectMaterials(induction, 'music', calm, status, true);
       expect(result.kind).toBe('blocked');
       expect(result).toEqual({ kind: 'blocked', copy: expect.stringContaining('音乐') });
       expect(JSON.stringify(result)).not.toMatch(/private|hidden|焦虑|抑郁|恐惧/);

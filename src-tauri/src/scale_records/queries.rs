@@ -1,5 +1,5 @@
-use super::deq::{validate_deq, DEQ_SCALE_ID, PHASE_PRE_INDUCTION};
 use super::model::*;
+use super::{validate_measurement, EFFECT_SCALES, PHASE_PRE_INDUCTION};
 use chrono::Utc;
 use rusqlite::{params, params_from_iter, Connection};
 use std::collections::BTreeMap;
@@ -20,10 +20,10 @@ pub fn save_scale_record(
     }
 
     validate_phase(input.phase.trim())?;
-    if scale_id == DEQ_SCALE_ID {
-        validate_deq(input)?;
+    if EFFECT_SCALES.contains(&scale_id) {
+        validate_measurement(input)?;
     } else if input.phase.trim() == PHASE_PRE_INDUCTION {
-        return Err("Pre-induction measurement requires the DEQ instrument.".into());
+        return Err("Pre-induction measurement requires an evaluation instrument.".into());
     }
 
     let emotion = normalize_optional_text(input.emotion.as_deref());
@@ -33,7 +33,7 @@ pub fn save_scale_record(
     }
     // Nonsense windows are dropped rather than stored (the wizard clamps
     // before saving; this guards direct API callers).
-    let duration_minutes = input.duration_minutes.filter(|minutes| *minutes > 0);
+    let duration_minutes = input.duration_minutes.filter(|m| m.is_finite() && *m > 0.0);
     // Markers are trimmed/deduplicated so storage stays canonical even for
     // direct API callers; an explicit empty list is kept (it honestly says
     // "nothing was measured" and must not degrade to the legacy fallback).
@@ -183,7 +183,7 @@ pub fn list_scale_records(
         .collect()
 }
 
-/// Load only completed formal DEQ runs; daily check-ins remain independently queryable.
+/// Load only completed formal evaluations.
 pub fn completed_effect_records(conn: &Connection) -> Result<Vec<ScaleRecord>, String> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.user_id, s.subject_id, s.scale_id, s.phase, s.dimension_scores, s.raw_answers,
@@ -191,11 +191,11 @@ pub fn completed_effect_records(conn: &Connection) -> Result<Vec<ScaleRecord>, S
                 s.measured_dimensions, r.run_id
          FROM scale_records s JOIN experiment_scales l ON l.record_id=s.id AND l.measurement_time=s.phase
          JOIN experiment_runs r ON r.run_id=l.run_id
-         WHERE s.scale_id=?1 AND r.status='completed' AND json_extract(r.data,'$.mode')='formal'
+         WHERE s.scale_id IN (?1,?2,?3) AND r.status='completed' AND json_extract(r.data,'$.mode')='formal'
            AND json_extract(r.data,'$.kind')='effect_evaluation'"
     ).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map([DEQ_SCALE_ID], |r| {
+        .query_map(EFFECT_SCALES, |r| {
             Ok((map_record_row(r)?, r.get::<_, String>(13)?))
         })
         .map_err(|e| e.to_string())?;
@@ -245,7 +245,7 @@ fn map_record_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecordRow> {
 
 pub fn delete_scale_record(conn: &Connection, id: &str) -> Result<ScaleRecord, String> {
     let row = fetch_record_row(conn, id)?;
-    if row.scale_id == DEQ_SCALE_ID && row.phase == PHASE_POST {
+    if EFFECT_SCALES.contains(&row.scale_id.as_str()) && row.phase == PHASE_POST {
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
         let run: String = tx
             .query_row(
@@ -257,7 +257,7 @@ pub fn delete_scale_record(conn: &Connection, id: &str) -> Result<ScaleRecord, S
         tx.execute(
             "DELETE FROM scale_records WHERE scale_id=?1 AND id IN
             (SELECT record_id FROM experiment_scales WHERE run_id=?2)",
-            params![DEQ_SCALE_ID, run],
+            params![row.scale_id, run],
         )
         .map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM experiment_scales WHERE run_id=?1 AND record_id NOT IN (SELECT id FROM scale_records)", [&run])
@@ -313,7 +313,7 @@ struct RecordRow {
     created_at: String,
     emotion: Option<String>,
     condition: Option<String>,
-    duration_minutes: Option<i64>,
+    duration_minutes: Option<f64>,
     regulation_skipped: bool,
     measured_dimensions: Option<String>,
 }

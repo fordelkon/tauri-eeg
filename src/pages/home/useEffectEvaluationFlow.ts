@@ -3,7 +3,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { createRun, emitEvent, finishRun } from '../../experiment/api';
 import { consumeRecordingConfirmation, readExperimentPreferences } from '../../experiment/settings';
 import { getParadigmSessionStatus } from '../../paradigm/paradigmSessionStatus';
-import { buildDeqMeasurement } from '../../mentalScale/instruments/deq';
+import { buildPhaseMeasurement } from '../../mentalScale/instruments/phaseRatings';
 import { readStoredSubjectId, writeStoredSubjectId } from '../../storage/currentSubject';
 import { savePhaseInstrumentRecord } from '../../mentalScale/scaleRecordsApi';
 import {
@@ -56,7 +56,7 @@ export function useEffectEvaluationFlow() {
               experimentRunId: current.runId,
               subjectId: current.subjectId.trim(),
               phase,
-              ...buildDeqMeasurement(answers),
+              ...buildPhaseMeasurement(answers, current.emotion, phase),
               emotion: current.emotion,
               condition: current.condition,
               durationMinutes: current.durationMinutes,

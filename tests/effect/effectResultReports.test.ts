@@ -15,6 +15,17 @@ const summary: RegulationEffectSummaryView = {
 };
 
 describe('three-timepoint report', () => {
+  test('keeps the version and measured target of a phase-specific single-item run', async () => {
+    const data = {
+      ...summary,
+      scaleId: 'effect_emotion_probe_zh_v1',
+      emotionChanges: [summary.emotionChanges[1]],
+    };
+    const reports = new EffectResultReports('baseline', 'post', async () => data);
+    reports.start();
+    await vi.waitFor(() => expect(reports.getSnapshot()).toEqual({ kind: 'ready', data }));
+  });
+
   test('requests the saved run once and publishes the three subscales', async () => {
     const compute = vi.fn().mockResolvedValue(summary);
     const reports = new EffectResultReports('baseline', 'post', compute);

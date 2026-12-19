@@ -172,7 +172,7 @@ fn malformed_v2_never_saves_a_run_or_starts_recording() {
     let mut request = input();
     request.materials.as_mut().unwrap()["regulation"][0]["path"] = json!("C:/media/a.mp4");
     assert!(start(&s, request).is_err());
-    for duration in [None, Some(1.5)] {
+    for duration in [None, Some(0.5), Some(1.5)] {
         let mut request = input();
         request.duration_minutes = duration;
         assert!(start(&s, request).is_err());
@@ -180,6 +180,28 @@ fn malformed_v2_never_saves_a_run_or_starts_recording() {
     assert!(crate::experiment::records::list(&db.lock().unwrap(), None)
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn thirty_seconds_is_exclusive_to_single_music_regulation() {
+    let (_, service) = database();
+    for (condition, method, minutes) in [
+        ("regulation", "video", 0.5),
+        ("natural_recovery", "music", 0.5),
+        ("regulation", "music", 0.25),
+    ] {
+        let mut request = input();
+        request.materials = Some(json!([]));
+        request.condition = Some(condition.into());
+        request.method = Some(method.into());
+        request.duration_minutes = Some(minutes);
+        assert!(start(&service, request).is_err());
+    }
+    let mut request = input();
+    request.materials = Some(json!([{"phase":"induction","mediaId":"a","path":"C:/media/a.mp4"}]));
+    request.duration_minutes = Some(0.5);
+    let run = start(&service, request).unwrap();
+    assert_eq!(run.protocol_version, "external_bdf_v1");
 }
 
 #[test]

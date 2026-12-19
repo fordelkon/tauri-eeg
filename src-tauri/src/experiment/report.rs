@@ -32,10 +32,7 @@ fn eligible(run: &Run, user: &str) -> bool {
         && run.input.mode == "formal"
 }
 
-fn scores(
-    conn: &Connection,
-    run: &Run,
-) -> Result<Option<Vec<scale_records::EmotionChange>>, String> {
+fn scores(conn: &Connection, run: &Run) -> Result<Option<scale_records::EffectScores>, String> {
     let mut ratings = Vec::with_capacity(3);
     for phase in [PHASE_PRE_INDUCTION, PHASE_BASELINE, PHASE_POST] {
         let Some(id) = records::phase_record_id(conn, &run.run_id, phase)? else {
@@ -47,13 +44,13 @@ fn scores(
             || r.emotion != run.input.emotion
             || r.condition != run.input.condition
             || r.regulation_skipped
-            || r.duration_minutes.map(|n| n as f64) != run.input.duration_minutes
+            || r.duration_minutes != run.input.duration_minutes
         {
             return Ok(None);
         }
         ratings.push(r);
     }
-    scale_records::emotion_changes(&ratings[0], &ratings[1], &ratings[2]).map(Some)
+    scale_records::effect_scores(&ratings[0], &ratings[1], &ratings[2]).map(Some)
 }
 
 fn text_cell(text: &str) -> String {
@@ -132,17 +129,22 @@ pub(crate) fn series_csv(
                 .unwrap_or_default(),
             series.induction_count.to_string(),
             series.regulation_count.to_string(),
+            scores.scale_id,
         ];
-        for change in scores {
+        for change in scale_records::emotion_columns(&scores.emotion_changes) {
             fields.extend(
-                [
-                    change.pre_induction,
-                    change.baseline,
-                    change.post,
-                    change.induction_change,
-                    change.condition_change,
-                ]
-                .map(|s| s.to_string()),
+                change
+                    .map(|c| {
+                        [
+                            c.pre_induction,
+                            c.baseline,
+                            c.post,
+                            c.induction_change,
+                            c.condition_change,
+                        ]
+                        .map(|s| s.to_string())
+                    })
+                    .unwrap_or_default(),
             );
         }
         if rounds.insert(round, fields.join(",")).is_some() {
@@ -153,7 +155,7 @@ pub(crate) fn series_csv(
     if !contains_source {
         return Err(INVALID.into());
     }
-    let mut csv=format!("{}series_id,round,rounds,run_id,subject_id,emotion,condition,method,duration_minutes,induction_count,regulation_count",scale_records::CSV_BOM);
+    let mut csv=format!("{}series_id,round,rounds,run_id,subject_id,emotion,condition,method,duration_minutes,induction_count,regulation_count,scale_id",scale_records::CSV_BOM);
     for (d, _) in scale_records::DEQ_ITEMS {
         csv.push_str(&format!(
             ",{d}_t0,{d}_t1,{d}_t2,{d}_induction_change,{d}_condition_change"

@@ -1,6 +1,6 @@
 # 逐试次范式的 SAM 自评
 
-个人校准与独立诱发使用基于 Self-Assessment Manikin（SAM）的数字评分。每个视频和试后静息结束后，被试评价刚才观看视频时自己的感受。效果评价实验另用 [DEQ 三时点问卷](momentary-assessment.md)。[SAM 原始研究](https://pubmed.ncbi.nlm.nih.gov/7962581/)
+个人校准与独立诱发使用基于 Self-Assessment Manikin（SAM）的数字评分。每个视频和试后静息结束后，被试评价刚才观看视频时自己的感受。效果评价实验另用 [三时点单题自评](momentary-assessment.md)。[SAM 原始研究](https://pubmed.ncbi.nlm.nih.gov/7962581/)
 
 | 维度 | 1 分 | 5 分 | 9 分 | 填写要求 |
 | --- | --- | --- | --- | --- |

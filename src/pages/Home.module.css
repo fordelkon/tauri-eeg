@@ -224,14 +224,23 @@
   }
 }
 .page:has([data-participant-stage]) :is(.desktopRail, .mobileMenuButton, .nextPageButton),
-.shell:has([data-participant-stage]) > :is(aside, button) {
+.shell:has([data-participant-stage]):not(:has([data-music-preparation])) > :is(aside, button) {
   display: none;
 }
-.shell:has([data-participant-stage]) {
+.shell:has([data-participant-stage]):not(:has([data-music-preparation])) {
   grid-template-columns: minmax(0, 1fr);
 }
 .content:has([data-participant-stage]) {
   padding: 0;
+}
+.content:has([data-music-preparation]) {
+  padding: var(--page-gutter);
+}
+@media (max-width: 980px) {
+  .content:has([data-music-preparation]) {
+    padding-top: 62px;
+    scroll-padding-top: 62px;
+  }
 }
 .contentHeader {
   max-width: 760px;

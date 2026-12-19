@@ -366,6 +366,7 @@ pub fn audit(data: &Value) -> Result<(), String> {
         }
     }
     let scales = data["scales"].as_array().ok_or("缺少本轮量表记录。")?;
+    let scale_id = &data["scales"][0]["record"]["scaleId"];
     let mut scale_ids = HashSet::new();
     if scales.len() != 3
         || ["pre_induction", "baseline", "post"].iter().any(|phase| {
@@ -380,7 +381,10 @@ pub fn audit(data: &Value) -> Result<(), String> {
                     && rec["experimentRunId"] == run.run_id
                     && rec["userId"] == run.input.user_id
                     && rec["subjectId"] == run.input.subject_id
-                    && rec["scaleId"] == crate::scale_records::DEQ_SCALE_ID
+                    && rec["scaleId"] == *scale_id
+                    && crate::scale_records::SaveScaleRecordInput::deserialize(rec).is_ok_and(
+                        |rating| crate::scale_records::validate_measurement(&rating).is_ok(),
+                    )
                     && rec["emotion"] == data["run"]["emotion"]
                     && rec["condition"] == data["run"]["condition"]
                     && rec["regulationSkipped"] == false

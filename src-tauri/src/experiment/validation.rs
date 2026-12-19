@@ -1,5 +1,29 @@
-use super::types::{EventInput, Run};
+use super::types::{EventInput, Run, StartInput};
 use rusqlite::{params, Connection};
+
+pub(super) fn validate_duration(input: &StartInput) -> Result<(), String> {
+    let Some(minutes) = input.duration_minutes else {
+        return Ok(());
+    };
+    if (1.0..=30.0).contains(&minutes)
+        && (input.kind != "effect_evaluation" || minutes.fract() == 0.0)
+    {
+        return Ok(());
+    }
+    // Only the original single-material protocol accepts a 30-second window.
+    if minutes == 0.5
+        && input.kind == "effect_evaluation"
+        && input.condition.as_deref() == Some("regulation")
+        && input.method.as_deref() == Some("music")
+        && input
+            .materials
+            .as_ref()
+            .is_none_or(|value| value.is_array())
+    {
+        return Ok(());
+    }
+    Err("时长须为 1 到 30 分钟，单轮音乐调控还可选择 30 秒。".into())
+}
 
 // The UNIQUE(run_id,phase_id,event) index resolves a boundary without
 // deserializing all earlier trials on the time-critical trigger worker.

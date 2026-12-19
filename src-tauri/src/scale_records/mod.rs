@@ -1,4 +1,5 @@
 mod deq;
+mod evaluation;
 mod history;
 mod model;
 mod queries;
@@ -9,6 +10,7 @@ mod schema;
 mod tests;
 
 pub use deq::*;
+pub use evaluation::*;
 pub use history::*;
 pub use model::*;
 pub use queries::*;

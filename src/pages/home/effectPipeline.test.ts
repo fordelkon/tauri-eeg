@@ -143,8 +143,12 @@ describe('deriveEffectPipelineNodes', () => {
       stateAtStep(3, { condition: 'regulation', durationMinutes: 5 }),
     );
     expect(regulation[3].shortLabel).toBe('调控');
-    expect(regulation[3].stageTitle).toBe('体验所选素材');
-    expect(regulation[3].stageHint).toBe('接下来 5 分钟请跟随播放内容，到点会有提醒');
+    expect(regulation[3].stageTitle).toBe('音乐调控');
+    expect(regulation[3].stageHint).toContain('5 分钟');
+    const video = deriveEffectPipelineNodes(
+      stateAtStep(3, { condition: 'regulation', method: 'video' }),
+    );
+    expect(video[3].stageTitle).toBe('视频调控');
 
     // 基线条件（自然恢复）: rest, no media, same duration.
     const natural = deriveEffectPipelineNodes(stateAtStep(3, { condition: 'natural_recovery' }));

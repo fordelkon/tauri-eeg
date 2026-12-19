@@ -8,8 +8,8 @@
 
 | 入口 | 一次运行实际发生的事 | 数据可回答的问题 |
 |---|---|---|
-| 单轮 v1 | 随机一段诱发。平静库第一段视频或一首预生成音乐循环播放 | 只有整窗的 41/42 或 31/32，无法还原循环边界 |
-| 多素材 v2 | 1–6 轮，组内无放回抽取。每轮 1–3 段诱发，1–12 段调控，或自然恢复。每轮三次 DEQ | 逐段 EEG 与每轮变化可分别分析。每段媒体有独立起止码 |
+| 单轮 v1 | 随机一段诱发。随机抽取一段平静视频，或循环播放一首现场生成或预选的音乐 | 只有整窗的 41/42 或 31/32，无法还原循环边界 |
+| 多素材 v2 | 1–6 轮，组内无放回抽取。每轮 1–3 段诱发，1–12 段调控，或自然恢复。每轮三次单题评分 | 逐段 EEG 与每轮变化可分别分析。每段媒体有独立起止码 |
 | 逐试次 | 平静校准 5 次，或焦虑、悲伤素材、恐惧分块各 5 次，每次有 SAM | 试次级目标类别、效价和唤醒度等。固定块顺序下，情绪和实验时段相关 |
 
 代码依据见[诱发抽取](../src/pages/home/effectInductionPool.ts)、[视频选择](../src/pages/home/effectRegulationPlayerModel.ts)、[视频播放](../src/pages/home/EffectFullscreenVideoRegulation.tsx)、[音乐播放](../src/pages/home/EffectRegulationPlayer.tsx)、[逐试次排程](../src-tauri/src/paradigm/video.rs)。当前效果评价的 T0 是问卷，`baseline` 是诱发后问卷，都不能作为静息 EEG 基线。批量效果报告只取每组最近完整评价，重复测量分析须按运行导出并合并，不能直接拿批量表当所有轮次。
@@ -60,8 +60,8 @@
 
 ## 4. 中间量表留在哪
 
-- **调控效果为主要结局**。保留 T1。若 T0=2、T2=2，T1=6 与 T1=2 表示完全不同的诱发经历。比较 `(T2−T1)音乐 − (T2−T1)自然恢复` 等预先指定的对比，并报告 T1−T0。现行[三时点 DEQ](momentary-assessment.md)满足这一口径，中文版仍需验证。相同工具和题序用于对比时点。[DEQ 原始研究](https://doi.org/10.1371/journal.pone.0159915)
-- **需要短间隔与连续 EEG**。优先减少条件内部的打断。在调控块的四段之间仅打标，不重复填 12 项。若 T1 填写过慢，可试验三时点一致的短评，例如同一目标情绪分量表或单项强度。短评须另设量表版本与分析口径，不能把单项和 DEQ 均分相减。记录反应时间，单独比较有无短评的试点。完全省去 T1 时只能讨论整体前后差，无法从自评中分离诱发和恢复。
+- **调控效果为主要结局**。保留 T1。若 T0=2、T2=2，T1=6 与 T1=2 表示完全不同的诱发经历。比较 `(T2−T1)音乐 − (T2−T1)自然恢复` 等预先指定的对比，并报告 T1−T0。现行[三时点评分](momentary-assessment.md)以不同问法记录同一目标情绪，分差仅供探索性分析。
+- **需要短间隔与连续 EEG**。优先减少条件内部的打断。在调控块的四段之间仅打标，每轮三个时点各评一题。记录反应时间，单独比较有无短评的试点。完全省去 T1 时只能讨论整体前后差，无法从自评中分离诱发和恢复。
 - **每片或每曲都要训练标签**。选逐段 SAM 或目标强度，或另做回放标注。一次块末评分仅代表该块的末状态。SAM 效价和唤醒度不区分所有离散情绪。把评分、点击、等待与换片空档排除出纯刺激窗。[EMAP](https://www.wgtn.ac.nz/psyc/research/emap-open-database) 和 [SEED-VII](https://bcmi.sjtu.edu.cn/home/seed/seed-vii.html)展示不同标注粒度。
 - **建模**。先按研究目标分被试、访视、试次或素材，再在组内切窗。相邻或重叠窗口、相同影片重复片段不能跨训练和测试泄漏。四段同属一轮，六轮仍来自同一人。统计模型可将条件和顺序作固定效应，被试和反复使用的素材作随机效应。完整保存不符合预期的评分，分开记录诱发效果、播放异常和 EEG 伪迹。[数据划分实证研究](https://pmc.ncbi.nlm.nih.gov/articles/PMC10769959/)
 
@@ -77,7 +77,7 @@
 
 **行为标签**。每轮的 T1 对应全部诱发片之后，T2 对应全部调控片之后。多片段连续播放借用了[同一条件下的多视频安排](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2022.871143/full)和[两曲顺序研究](https://pubmed.ncbi.nlm.nih.gov/34886210/)的思路。本项目为减少按键和阅读对连续采集的干扰，保留块后自评，省去片间自评。因此可比较整轮变化，不能仅靠一轮的三次自评判断哪一首曲目最有效。音乐、视频和自然恢复须分别建组，组间次序由研究者安排。
 
-**数据关联**。[执行器](../src/pages/home/effectSegmentExecution.ts)按每阶段独立的零基段号绑定素材，事件以 `runId:induction:0` 或 `runId:condition:0` 等阶段实例归组。素材清单、`details` 与 [Rust 校验](../src-tauri/src/experiment/effect_sequence.rs)共同锁定顺序、路径和时长。每轮沿用 `seriesId`，同时有独立的 `runId`。按系列导出时保留各轮完整正式 DEQ，按运行导出时逐一核对 BDF。
+**数据关联**。[执行器](../src/pages/home/effectSegmentExecution.ts)按每阶段独立的零基段号绑定素材，事件以 `runId:induction:0` 或 `runId:condition:0` 等阶段实例归组。素材清单、`details` 与 [Rust 校验](../src-tauri/src/experiment/effect_sequence.rs)共同锁定顺序、路径和时长。每轮沿用 `seriesId`，同时有独立的 `runId`。按系列导出时保留各轮完整正式评分，按运行导出时逐一核对 BDF。
 
 [BioSemi 接口](https://www.biosemi.com/faq/USB%20Trigger%20interface%20cable.htm)输出 8 位码，默认脉冲 8 ms，部分型号[可改变脉宽](https://www.biosemi.com/faq/USB_Trigger_interface_ProgramPulseLength.htm)。当前 12 ms 写入间隔是工程保护值。检查每对脉冲之间是否有低电平样本，并测实际宽度与抖动。若两个相邻切换在保护间隔以内，应先修改呈现计划或使用单边沿语义，不能靠排队把延迟写入当作同步。
 
@@ -85,7 +85,7 @@
 
 1. 在 ActiView 记录实际通道布局、采样率、参考、滤波、眼电、任务条件、软件版本；保留原始文件。Status 低 8 位用于本项目，其他位另行解释。[文件格式](https://www.biosemi.com/faq/file_format.htm) · [Status 通道](https://www.biosemi.com/faq/trigger_signals.htm)
 2. 按[操作说明](biosemi-operation.md#完成后关联-bdf-并核对日志)关联并导出。按 `file_index` 找文件，每卷从保存的首样本计时。使用 `[start, stop)` 和实际采样率。Status 与 EEG 不同频时通过秒数转换，不直接拿 Status 索引切其他通道。重采样前保留原始边沿。
-3. 量表用 `run_id` 对应清单内三次 DEQ，SAM 用 `trial_id` 对应试次。目标类别、主观评分、行为质量、EEG 质量分列。检查坏道、眼动、肌电、漂移、工频、缺失区间等后再做特征。切段表沿用 [BIDS 事件表](https://bids-specification.readthedocs.io/en/stable/modality-agnostic-files/events.html)的时间语义，完整 BIDS 仍需整理文件名、逐文件事件表、字段说明、[EEG 元数据](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/electroencephalography.html)和去标识化，勿直接共享含账号或绝对路径的清单。
+3. 量表用 `run_id` 对应清单内三次评分，SAM 用 `trial_id` 对应试次。目标类别、主观评分、行为质量、EEG 质量分列。检查坏道、眼动、肌电、漂移、工频、缺失区间等后再做特征。切段表沿用 [BIDS 事件表](https://bids-specification.readthedocs.io/en/stable/modality-agnostic-files/events.html)的时间语义，完整 BIDS 仍需整理文件名、逐文件事件表、字段说明、[EEG 元数据](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/electroencephalography.html)和去标识化，勿直接共享含账号或绝对路径的清单。
 4. 分别用测试图像与音频，在实际电脑、屏幕、耳机和采样配置下使用光电或声音测量。报告物理起点相对标记的偏移分布、抖动及异常率，区分首片、切换和循环。软件首次帧回调可能迟于实际显示，音频 playing 也不保证实际声学起点。[BioSemi 时序建议](https://www.biosemi.com/faq/trigger_signals.htm) · [视频回调限制](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) · [Bridges 等，2020](https://pubmed.ncbi.nlm.nih.gov/33005482/)
 
 ## 7. 本次软件验证的边界

@@ -18,13 +18,12 @@ export function shouldPauseAt(remainingSeconds: number | null): boolean {
   return remainingSeconds === 0;
 }
 
-/**
- * Index of the default regulation video inside the stable catalog order
- * (the first usable entry). -1 when the catalog is empty so callers can
- * render the empty state instead of indexing.
- */
-export function selectDefaultVideoIndex<T>(assets: readonly T[]): number {
-  return assets.length > 0 ? 0 : -1;
+/** Draw once from the eligible videos. An empty pool has no selection. */
+export function selectDefaultVideoIndex<T>(
+  assets: readonly T[],
+  random: () => number = Math.random,
+): number {
+  return assets.length ? Math.floor(random() * assets.length) : -1;
 }
 
 /**

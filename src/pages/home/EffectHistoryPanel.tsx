@@ -22,7 +22,7 @@ import {
   labelForEmotion,
   labelForHistoryCondition,
 } from './effectHistoryView';
-import { readFlowStateFromStorage } from './effectEvaluationFlow';
+import { formatConditionDuration, readFlowStateFromStorage } from './effectEvaluationFlow';
 import { EmotionChangeTable } from './EmotionChangeTable';
 import styles from './EffectEvaluation.module.css';
 
@@ -44,12 +44,14 @@ function RunDetailTable({ entry }: { entry: EffectHistoryEntryView }) {
           </span>
         ) : null}
         <span className={styles.configChip}>
-          时长 {entry.durationMinutes === null ? '—' : `${entry.durationMinutes} 分钟`}
+          时长{' '}
+          {entry.durationMinutes === null ? '—' : formatConditionDuration(entry.durationMinutes)}
         </span>
         {entry.regulationSkipped ? <span className={styles.configChip}>已跳过剩余时长</span> : null}
       </div>
       <EmotionChangeTable
         changes={entry.emotionChanges}
+        scaleId={entry.scaleId}
         emotion={entry.emotion}
         condition={entry.condition}
       />

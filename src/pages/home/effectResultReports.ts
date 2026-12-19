@@ -60,7 +60,8 @@ export class EffectResultReports {
     this.publish({ kind: 'loading' });
     try {
       const data = await this.compute(this.baselineRecordId, this.postRecordId);
-      if (data.emotionChanges.length !== 3) throw new Error('未读取到三个分量表的三时点评分。');
+      if (![1, 3].includes(data.emotionChanges.length))
+        throw new Error('未读取到完整的三时点评分。');
       if (request === this.request) this.publish({ kind: 'ready', data });
     } catch (error) {
       if (request === this.request)

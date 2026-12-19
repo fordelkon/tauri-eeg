@@ -46,6 +46,37 @@ export function readEffectDraft(
   };
 }
 
+/** An edit revokes the previous single-run approval, including via sidebar navigation.
+ * Step zero keeps the revised fields but cannot start a measurement. */
+export function reviseSingleHandoff(
+  draft: EffectPreparationDraft,
+  storage: FlowStorage = window.sessionStorage,
+): boolean {
+  const saved = readFlowStateFromStorage(storage);
+  if (!saved || saved.step === 5) return true;
+  if (saved.runId || saved.step > 1 || saved.sequence) return false;
+  const { subjectId, emotion, condition, method, durationMinutes } = draft;
+  try {
+    if (draft.options) storage.removeItem(FLOW_STORAGE_KEY);
+    else
+      storage.setItem(
+        FLOW_STORAGE_KEY,
+        serializeFlowState({
+          ...createEffectEvaluationFlowState(),
+          subjectId,
+          emotion,
+          condition,
+          method,
+          durationMinutes,
+          runMode: readExperimentPreferences().mode,
+        }),
+      );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Back-navigation to preparation revokes the previous handoff. Only
  * unstarted rounds can be cancelled; existing run records are untouched. */
 export function updatePendingSequence(
@@ -99,7 +130,7 @@ export function prepareEffectHandoff(
     ...(sequence ? { sequence } : {}),
     runMode: mode,
   };
-  if (!prepared.subjectId || !Number.isInteger(durationMinutes)) return false;
+  if (!prepared.subjectId) return false;
   const serialized = serializeFlowState(prepared);
   const parsed = parseFlowState(serialized);
   if (!parsed || parsed.durationMinutes !== durationMinutes) return false;

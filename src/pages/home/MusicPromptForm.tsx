@@ -3,6 +3,7 @@ import { CompactTagSelector } from './MusicTagEditor';
 import {
   detailTagColors,
   detailTemplateOptions,
+  generationDurationOptions,
   instrumentOptions,
   instrumentTagColors,
   styleOptions,
@@ -14,10 +15,12 @@ import styles from './MusicRegulation.module.css';
  * The prompt-builder form of the music regulation page: the three tag layers
  * (乐器 / 风格 / 细节), the prompt preview, the generation wait panel, and
  * the duration + submit actions. Presentational — all selection state and
- * the generate flow live on the page.
+ * the generate flow live in MusicGenerator.
  */
 
 type MusicPromptFormProps = {
+  minimumSeconds?: number;
+  embedded: boolean;
   generatedPrompt: string;
   instruments: string[];
   customInstrument: string;
@@ -40,6 +43,8 @@ type MusicPromptFormProps = {
 };
 
 export function MusicPromptForm({
+  minimumSeconds = 0,
+  embedded,
   generatedPrompt,
   instruments,
   customInstrument,
@@ -61,7 +66,7 @@ export function MusicPromptForm({
 }: MusicPromptFormProps) {
   return (
     <form
-      className={`${styles.promptPanel} flex w-full min-w-0 flex-col`}
+      className={`${styles.promptPanel} flex w-full min-w-0 flex-col ${embedded ? 'mx-auto' : ''}`}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
@@ -127,7 +132,11 @@ export function MusicPromptForm({
       </div>
 
       {isGenerating ? (
-        <GenerationProgressPanel deviceLabel={generationDeviceLabel} onCancel={onCancel} />
+        <GenerationProgressPanel
+          embedded={embedded}
+          deviceLabel={generationDeviceLabel}
+          onCancel={onCancel}
+        />
       ) : null}
 
       <div className={`${styles.promptActions} grid items-end`}>
@@ -137,10 +146,11 @@ export function MusicPromptForm({
             value={generationDuration}
             onChange={(event) => onDurationChange(Number(event.currentTarget.value))}
           >
-            <option value={15}>15s</option>
-            <option value={30}>30s</option>
-            <option value={60}>60s</option>
-            <option value={120}>120s</option>
+            {generationDurationOptions.map((duration) => (
+              <option key={duration} value={duration} disabled={duration < minimumSeconds}>
+                {duration}s
+              </option>
+            ))}
           </select>
         </label>
 

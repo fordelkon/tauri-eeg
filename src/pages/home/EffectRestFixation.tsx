@@ -16,7 +16,9 @@ export function EffectRestFixation({
   onSkip: () => void;
   onExit: () => void;
 }) {
-  useTestSkip(canUseRehearsalTools(state.runMode), onSkip);
+  const started = state.regulationStartedAtMs !== null;
+  const music = state.condition === 'regulation' && state.method === 'music';
+  useTestSkip(started && canUseRehearsalTools(state.runMode), onSkip);
   return (
     <Modal
       open
@@ -28,12 +30,19 @@ export function EffectRestFixation({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="静息，请注视中央十字"
+        aria-label={music ? '音乐调控，请注视中央十字' : '静息，请注视中央十字'}
         className={styles.screen}
         tabIndex={-1}
       >
         <span className={styles.cross} aria-hidden="true" />
-        <ConditionCountdown state={state} windowNoun="静息" onElapsed={onElapsed} silent />
+        {started && (
+          <ConditionCountdown
+            state={state}
+            windowNoun={music ? '调控' : '静息'}
+            onElapsed={onElapsed}
+            silent
+          />
+        )}
       </div>
     </Modal>
   );

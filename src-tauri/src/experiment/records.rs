@@ -1,7 +1,5 @@
 use super::{store, types::*};
-use crate::scale_records::{
-    self, SaveScaleRecordInput, ScaleRecord, DEQ_SCALE_ID, PHASE_PRE_INDUCTION,
-};
+use crate::scale_records::{self, SaveScaleRecordInput, ScaleRecord, PHASE_PRE_INDUCTION};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -180,14 +178,15 @@ pub(crate) fn save_measurement(
     conn: &Connection,
     input: &SaveScaleRecordInput,
 ) -> Result<ScaleRecord, String> {
-    if input.scale_id.trim() != DEQ_SCALE_ID {
+    let scale_id = input.scale_id.trim();
+    if !scale_records::EFFECT_SCALES.contains(&scale_id) {
         return Err("Unsupported measurement instrument.".into());
     }
     let run_id = input
         .experiment_run_id
         .as_deref()
         .filter(|id| !id.trim().is_empty())
-        .ok_or("DEQ requires an experiment run.")?;
+        .ok_or("Rating requires an experiment run.")?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let run = store::run(&tx, run_id)?;
     if input.regulation_skipped && !super::is_development_rehearsal(&run.input.mode) {
@@ -196,8 +195,8 @@ pub(crate) fn save_measurement(
     let phase = input.phase.trim();
     let mut record = if let Some(id) = phase_record_id(&tx, run_id, phase)? {
         let saved = scale_records::get_scale_record(&tx, &id)?;
-        scale_records::validate_deq(input)?;
-        if saved.scale_id != DEQ_SCALE_ID
+        scale_records::validate_measurement(input)?;
+        if saved.scale_id != scale_id
             || saved.raw_answers.value()? != input.raw_answers
             || saved.user_id != input.user_id
             || saved.subject_id != input.subject_id
@@ -217,6 +216,7 @@ pub(crate) fn save_measurement(
             || input.user_id != run.input.user_id
             || input.emotion != run.input.emotion
             || input.condition != run.input.condition
+            || input.duration_minutes != run.input.duration_minutes
         {
             return Err("Scale metadata does not match the frozen experiment run.".into());
         }
@@ -236,6 +236,13 @@ pub(crate) fn save_measurement(
         if !started {
             return Err("该评分时点尚未开始。".into());
         }
+        if phase != PHASE_PRE_INDUCTION {
+            let first =
+                phase_record_id(&tx, run_id, PHASE_PRE_INDUCTION)?.ok_or("缺少诱发前评分。")?;
+            if scale_records::get_scale_record(&tx, &first)?.scale_id != scale_id {
+                return Err("同一次实验的三次评分必须使用同一版本的量表。".into());
+            }
+        }
         if run.protocol_version == super::effect_sequence::VERSION {
             let skipped = phase == "post"
                 && tx
@@ -247,10 +254,8 @@ pub(crate) fn save_measurement(
                         |row| row.get::<_, bool>(0),
                     )
                     .map_err(|err| err.to_string())?;
-            if input.regulation_skipped != skipped
-                || input.duration_minutes.map(|m| m as f64) != run.input.duration_minutes
-            {
-                return Err("本轮评分的调控时长或跳过状态与已记录事件不符。".into());
+            if input.regulation_skipped != skipped {
+                return Err("本轮评分的跳过状态与已记录事件不符。".into());
             }
         }
         let record = scale_records::save_scale_record(&tx, input)?;

@@ -161,7 +161,8 @@
   margin: 14px 0;
 }
 
-.workspace label {
+/* The embedded music form uses the same controls as the music workspace. */
+.workspace label:not(:where([data-music-generator] *)) {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -171,7 +172,7 @@
   min-width: 180px;
 }
 
-.workspace input {
+.workspace input:not(:where([data-music-generator] *)) {
   background: #fff;
   border: 1px solid var(--line-cool-strong);
   border-radius: var(--radius-control);
@@ -186,7 +187,7 @@
   width: 100%;
 }
 
-.workspace input:hover:enabled {
+.workspace input:hover:enabled:not(:where([data-music-generator] *)) {
   border-color: rgba(23, 32, 38, 0.34);
 }
 
@@ -195,7 +196,7 @@
 /* ---------------------------------------------------------------- */
 
 /* Shared button geometry keeps controls aligned throughout preparation. */
-.workspace button {
+.workspace button:not(:where([data-music-generator] *)) {
   align-items: center;
   background: var(--calm-primary);
   border: 1px solid transparent;
@@ -222,12 +223,12 @@
     transform var(--dur-fast) var(--ease-out);
 }
 
-.workspace button:hover:enabled {
+.workspace button:hover:enabled:not(:where([data-music-generator] *)) {
   background: var(--calm-primary-hover);
   box-shadow: none;
 }
 
-.workspace button:active:enabled {
+.workspace button:active:enabled:not(:where([data-music-generator] *)) {
   box-shadow: none;
   transform: scale(0.98);
 }

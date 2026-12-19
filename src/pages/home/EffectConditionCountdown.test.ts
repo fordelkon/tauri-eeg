@@ -23,7 +23,7 @@ describe('condition window display', () => {
     expect(html).toBe('');
   });
 
-  it('keeps the visible timer for the music player', () => {
+  it('can still render an explicitly requested visible timer', () => {
     const state = {
       ...createEffectEvaluationFlowState(),
       condition: 'regulation' as const,

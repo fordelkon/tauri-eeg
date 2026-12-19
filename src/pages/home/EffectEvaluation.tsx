@@ -1,4 +1,3 @@
-import { canUseRehearsalTools } from '../../experiment/buildMode';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -13,7 +12,7 @@ import {
   describeRegulationSkipped,
   EFFECT_FLOW_STEP_COUNT,
   EFFECT_METHOD_OPTIONS,
-  formatCountdown,
+  formatConditionDuration,
   type EffectFlowStep,
 } from './effectEvaluationFlow';
 import { describeEventLogStatus } from './effectPipeline';
@@ -81,7 +80,6 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
   const [review, setReview] = useState<EffectReviewTarget | null>(null);
   const stageRef = useRef<HTMLElement | null>(null);
   const [isResumeNoticeDismissed, setIsResumeNoticeDismissed] = useState(false);
-  const { isWindowElapsed } = flow;
   const handleWindowElapsed = flow.conditionElapsed;
   const methodLabel =
     EFFECT_METHOD_OPTIONS.find((option) => option.value === state.method)?.label ?? state.method;
@@ -131,26 +129,6 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
     if (finishMode.mode === 'finish') {
       void flow.finishRegulation();
     }
-  };
-
-  const handleSkipRemaining = () => {
-    if (!canUseRehearsalTools(state.runMode) || finishMode.mode !== 'requires-skip') {
-      return;
-    }
-    const current = flow.regulationFinishMode();
-    if (current.mode !== 'requires-skip') return;
-    const remainingAtConfirm = current.remainingSeconds;
-
-    void confirm({
-      title: `跳过剩余${windowNoun}时长？`,
-      description: `${windowNoun}计时还剩 ${formatCountdown(remainingAtConfirm)}，未达设定的最短时长。跳过后本次评价会记录“已跳过”标记。确定跳过并进入复测吗？`,
-      confirmText: '确认跳过并进入复测',
-      destructive: true,
-    }).then((confirmed) => {
-      if (confirmed) {
-        void flow.skipRemainingRegulation();
-      }
-    });
   };
 
   const handleBeginInduction = async () => {
@@ -285,13 +263,9 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
             finishMode={finishMode}
             windowNoun={windowNoun}
             isNaturalRecovery={isNaturalRecovery}
-            methodLabel={methodLabel}
-            skippedCopy={skippedCopy}
-            isWindowElapsed={isWindowElapsed}
             onResetFlow={handleResetFlow}
             onWindowElapsed={handleWindowElapsed}
             onFinishRegulation={handleFinishRegulation}
-            onSkipRemaining={handleSkipRemaining}
             eventLogUnavailableHint={eventLogUnavailableHint}
           />
         );
@@ -308,6 +282,7 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
               <>
                 <EmotionChangeTable
                   changes={flow.summary.emotionChanges}
+                  scaleId={flow.summary.scaleId}
                   emotion={state.emotion}
                   condition={state.condition}
                 />
@@ -360,7 +335,9 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
           {isResultStep && (
             <div className={styles.contextBar} aria-label="实验上下文">
               <span className={styles.configChip}>被试 {state.subjectId.trim() || '未填写'}</span>
-              <span className={styles.configChip}>时长 {state.durationMinutes} 分钟</span>
+              <span className={styles.configChip}>
+                时长 {formatConditionDuration(state.durationMinutes)}
+              </span>
               <span className={styles.configChip}>
                 {!__EXPERIMENT_DEV__ || state.runMode === 'formal'
                   ? '正式实验'
@@ -433,6 +410,7 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
               its own appearing/disappearing never re-triggers the entrance. */}
           <div key={state.step} className={styles.stageSwap}>
             <p className={styles.stageKicker}>
+              {state.step > 0 && !isNaturalRecovery && `${methodLabel} · `}
               {state.sequence && (
                 <>
                   第 {state.sequence.round} / {state.sequence.rounds.length} 轮 ·{' '}
@@ -440,8 +418,7 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
               )}
               步骤 {state.step + 1} / {EFFECT_FLOW_STEP_COUNT}
             </p>
-            {/* While the condition window runs the countdown digits are the
-                headline — the title/hint step aside. */}
+            {/* The fullscreen stimulus owns the display during the condition. */}
             {state.interrupted ? (
               <h2 className={styles.stageTitle}>实验已中断</h2>
             ) : !isWindowRunning ? (

@@ -3,14 +3,13 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import DeqRatingDialog from '../../mentalScale/DeqRatingDialog';
+import PhaseRatingDialog from '../../mentalScale/PhaseRatingDialog';
 import EffectRegulationPlayer from './EffectRegulationPlayer';
 import { EffectFullscreenInduction } from './EffectFullscreenInduction';
 import { EffectFullscreenVideoRegulation } from './EffectFullscreenVideoRegulation';
 import { EffectRestFixation } from './EffectRestFixation';
 import { TEST_SKIP_LABEL } from './useTestSkip';
 import { useParticipantFullscreen } from './useParticipantFullscreen';
-import { ConditionCountdown } from './EffectConditionCountdown';
 import type { RegulationFinishMode } from './effectEvaluationFlow';
 import type { EffectEvaluationFlow } from './useEffectEvaluationFlow';
 import styles from './EffectEvaluation.module.css';
@@ -171,7 +170,8 @@ export function ScaleStepPanel({
       </div>
 
       {isDialogOpen && state.runId ? (
-        <DeqRatingDialog
+        <PhaseRatingDialog
+          emotion={state.emotion}
           rehearsal={canUseRehearsalTools(state.runMode)}
           key={`${state.runId}-${phase}`}
           runId={state.runId}
@@ -190,13 +190,9 @@ export type ConditionStepPanelProps = {
   finishMode: RegulationFinishMode;
   windowNoun: string;
   isNaturalRecovery: boolean;
-  methodLabel: string;
-  skippedCopy: string | null;
-  isWindowElapsed: boolean;
   onWindowElapsed: () => void;
   onResetFlow: () => void;
   onFinishRegulation: () => void;
-  onSkipRemaining: () => void;
   eventLogUnavailableHint: ReactNode;
 };
 
@@ -205,13 +201,9 @@ export function ConditionStepPanel({
   finishMode,
   windowNoun,
   isNaturalRecovery,
-  methodLabel,
-  skippedCopy,
-  isWindowElapsed,
   onWindowElapsed,
   onResetFlow,
   onFinishRegulation,
-  onSkipRemaining,
   eventLogUnavailableHint,
 }: ConditionStepPanelProps) {
   const { state } = flow;
@@ -260,8 +252,11 @@ export function ConditionStepPanel({
       {isMusic ? (
         <EffectRegulationPlayer
           tracks={flow.musicTracks}
-          remainingSeconds={isWindowElapsed ? 0 : null}
-          interrupted={state.interrupted}
+          historyFailed={flow.musicHistoryFailed}
+          state={state}
+          onElapsed={() => void flow.finishRegulation()}
+          onSkip={() => void flow.skipRemainingRegulation()}
+          onExit={onResetFlow}
           onPlaying={flow.beginRegulation}
           onError={flow.playbackError}
         />
@@ -324,63 +319,6 @@ export function ConditionStepPanel({
               </p>
             </>
           )}
-        </>
-      ) : isStarted && !state.interrupted ? (
-        <>
-          <ConditionCountdown state={state} windowNoun={windowNoun} onElapsed={onWindowElapsed} />
-          {skippedCopy ? <Alert severity="warning">{skippedCopy}</Alert> : null}
-
-          <div
-            className={
-              state.method === 'video' && !isNaturalRecovery
-                ? styles.visuallyHidden
-                : styles.stagePrimaryRow
-            }
-          >
-            <Button
-              className={styles.primaryCta}
-              variant="contained"
-              disabled={state.interrupted || finishMode.mode !== 'finish'}
-              aria-describedby={
-                finishMode.mode !== 'finish' ? 'regulation-countdown-hint' : undefined
-              }
-              onClick={onFinishRegulation}
-            >
-              结束调控，进行复测
-            </Button>
-          </div>
-
-          <div
-            className={
-              state.method === 'video' && !isNaturalRecovery
-                ? styles.visuallyHidden
-                : styles.stageSecondaryRow
-            }
-          >
-            {isNaturalRecovery ? null : (
-              <button
-                type="button"
-                disabled
-                className={styles.secondaryAction}
-                style={{ opacity: 0.6, cursor: 'not-allowed' }}
-                title="实验进行中已锁定当前播放器"
-                onClick={flow.openRegulationPage}
-              >
-                在独立页打开{methodLabel}（已锁定）
-              </button>
-            )}
-            {DEVELOPMENT_BUILD &&
-            state.runMode === 'rehearsal' &&
-            finishMode.mode === 'requires-skip' ? (
-              <button
-                type="button"
-                className={styles.secondaryActionDanger}
-                onClick={onSkipRemaining}
-              >
-                跳过剩余时长…
-              </button>
-            ) : null}
-          </div>
         </>
       ) : null}
     </section>

@@ -129,7 +129,7 @@ pub fn build_report_content(
             let baseline = scale_records::get_scale_record(conn, &baseline_id)?;
             let post = scale_records::get_scale_record(conn, &post_id)?;
             let first = experiment::report::pre_induction_for_pair(conn, &baseline, &post)?;
-            scale_records::export_deq(&first, &baseline, &post, csv)
+            scale_records::export_evaluation(&first, &baseline, &post, csv)
         }
         "batch" => {
             let records = scale_records::completed_effect_records(conn)?;

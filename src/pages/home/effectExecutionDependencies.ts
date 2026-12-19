@@ -1,6 +1,6 @@
 import type { CreateRunInput, EmitEventInput } from '../../experiment/api';
 import type { ExperimentPreferences } from '../../experiment/settings';
-import type { DeqAnswers } from '../../mentalScale/instruments/deq';
+import type { PhaseAnswers } from '../../mentalScale/instruments/phaseRatings';
 import type { ScalePhase } from '../../mentalScale/scaleRecordsApi';
 import type { EffectEvaluationFlowState } from './effectEvaluationFlow';
 
@@ -11,7 +11,7 @@ export type EffectExecutionDependencies = {
   saveScale(
     state: EffectEvaluationFlowState,
     phase: ScalePhase,
-    answers: DeqAnswers,
+    answers: PhaseAnswers,
   ): Promise<{ id: string }>;
   preferences(): ExperimentPreferences;
   consumeRecordingConfirmation(): void;

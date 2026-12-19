@@ -1,5 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, test, vi } from 'vitest';
+import { MusicGenerator } from './MusicGenerator';
+
+vi.mock('../../auth/AuthContext', () => ({
+  useAuth: () => ({ currentUser: { id: 'qa', username: 'qa' } }),
+}));
 
 const readText = (url: URL) => readFileSync(url, 'utf8');
 
@@ -17,22 +24,23 @@ describe('MusicRegulation generated item refresh contract', () => {
   });
 
   test('starts the prompt builder without fixed therapeutic default tags', () => {
-    const source = readText(new URL('./MusicRegulation.tsx', import.meta.url));
+    const html = renderToStaticMarkup(createElement(MusicGenerator, { onGenerated: vi.fn() }));
+    expect(html).toContain('title="no vocals"');
+    expect(html).toContain('data-agent-action="generate_music"');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>生成 WAV/);
+  });
 
-    expect(source).toContain('const [instruments, setInstruments] = useState<string[]>([])');
-    expect(source).toContain('const [selectedStyles, setSelectedStyles] = useState<string[]>([])');
-    expect(source).toContain(
-      'const [detailTemplates, setDetailTemplates] = useState<string[]>([])',
+  test('offers prompt controls and assistant activity in an experiment without playback', () => {
+    const html = renderToStaticMarkup(
+      createElement(MusicGenerator, { embedded: true, onGenerated: vi.fn() }),
     );
-    expect(source).toContain("const [details, setDetails] = useState('')");
-    expect(source).not.toContain("useState<string[]>(['piano'])");
-    expect(source).not.toContain("useState<string[]>(['ambient instrumental'])");
-    expect(source).not.toContain("useState<string[]>(['calm therapeutic texture'])");
-    expect(source).not.toContain("useState('soft strings')");
+    for (const label of ['乐器', '风格', '细节', '长度', '生成 WAV']) expect(html).toContain(label);
+    expect(html).toContain('data-agent-action="generate_music"');
+    expect(html).not.toMatch(/<audio|自动播放/);
   });
 
   test('applies assistant music recommendations to prompt builder selections', () => {
-    const source = readText(new URL('./MusicRegulation.tsx', import.meta.url));
+    const source = readText(new URL('./MusicGenerator.tsx', import.meta.url));
 
     expect(source).toContain("window.addEventListener('agent:music-prompt'");
     expect(source).toContain("window.removeEventListener('agent:music-prompt'");
@@ -46,7 +54,7 @@ describe('MusicRegulation generated item refresh contract', () => {
   });
 
   test('cancelling the wait abandons the run without clobbering late results', () => {
-    const source = readText(new URL('./MusicRegulation.tsx', import.meta.url));
+    const source = readText(new URL('./MusicGenerator.tsx', import.meta.url));
 
     expect(source).toContain('onCancel={handleCancelGeneration}');
     expect(source).toContain('waitState.abandoned = true;');

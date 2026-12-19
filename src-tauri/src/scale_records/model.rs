@@ -23,8 +23,8 @@ pub struct SaveScaleRecordInput {
     /// Wizard condition of this run: `natural_recovery` or `regulation`.
     #[serde(default)]
     pub condition: Option<String>,
-    /// Planned regulation window in minutes; `None` outside the wizard.
-    pub duration_minutes: Option<i64>,
+    /// Planned window in minutes, including 0.5 for single-track music.
+    pub duration_minutes: Option<f64>,
     /// True when the operator skipped part of the regulation window after an
     /// explicit confirmation (strong-duration-constraint escape hatch).
     #[serde(default)]
@@ -54,7 +54,7 @@ pub struct ScaleRecord {
     pub created_at: String,
     pub emotion: Option<String>,
     pub condition: Option<String>,
-    pub duration_minutes: Option<i64>,
+    pub duration_minutes: Option<f64>,
     pub regulation_skipped: bool,
     pub measured_dimensions: Option<Vec<String>>,
 }

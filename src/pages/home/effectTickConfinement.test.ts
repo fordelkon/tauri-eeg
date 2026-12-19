@@ -54,19 +54,15 @@ describe('effect-evaluation tick confinement contract', () => {
     expect(readText(panelsUrl)).not.toContain('flow.remainingSeconds');
   });
 
-  test('the page consumes only the one-shot expiry fact and relocks it on reset', () => {
-    const pageSource = readText(pageUrl);
-    const panelsSource = readText(panelsUrl);
-
-    expect(panelsSource).toContain('onElapsed={onWindowElapsed}');
-    expect(pageSource).toContain('const handleWindowElapsed = flow.conditionElapsed');
-    expect(pageSource).toContain('const { isWindowElapsed } = flow');
-    expect(pageSource).not.toContain('setIsWindowElapsed');
-    // The countdown leaf receives the flow state (it reads its own clock
-    // from the stamped window start) rather than precomputed digits.
-    expect(panelsSource).toContain('<ConditionCountdown');
-    expect(panelsSource).toContain('state={state}');
-    expect(panelsSource).toContain('windowNoun={windowNoun}');
+  test('music and rest share a silent deadline while video reports its own expiry', () => {
+    const fixation = readText(new URL('./EffectRestFixation.tsx', import.meta.url));
+    const music = readText(new URL('./EffectRegulationPlayer.tsx', import.meta.url));
+    expect(readText(panelsUrl)).toContain('<EffectRestFixation');
+    expect(music).toContain('<EffectRestFixation');
+    expect(fixation).toContain('<ConditionCountdown');
+    expect(fixation).toContain('silent');
+    expect(readText(pageUrl)).toContain('const handleWindowElapsed = flow.conditionElapsed');
+    expect(readText(panelsUrl)).not.toContain('<ConditionCountdown');
   });
 
   test('only visible clocks opt into digit updates and the leaf returns the cleanup', () => {

@@ -5,6 +5,8 @@ import {
   EFFECT_METHOD_OPTIONS,
   DEFAULT_REST_MINUTES,
   DEFAULT_REGULATION_MINUTES,
+  DEFAULT_MUSIC_MINUTES,
+  formatConditionDuration,
 } from './effectEvaluationFlow';
 import type { EffectPreparationDraft } from './effectPreparationHandoff';
 import { MAX_SEQUENCE_ROUNDS, MAX_INDUCTION_CLIPS, MAX_REGULATION_CLIPS } from './effectSequence';
@@ -54,12 +56,18 @@ function OptionGroup<T extends string>({
 export function EffectResearchControls({ state, onChange, disabled }: Props) {
   const { options } = state;
   const [initiallyOpen] = useState(Boolean(options));
-  const defaultDuration = (regulation: boolean) =>
-    state.durationChosen
-      ? state.durationMinutes
-      : regulation
-        ? DEFAULT_REGULATION_MINUTES
-        : DEFAULT_REST_MINUTES;
+  const singleMusic = !options && state.condition === 'regulation' && state.method === 'music';
+  function changePlan(patch: Partial<EffectPreparationDraft>) {
+    const next = { ...state, ...patch };
+    if (state.durationChosen && state.durationMinutes >= 1) return onChange(patch);
+    const minutes =
+      next.options || next.condition === 'natural_recovery'
+        ? DEFAULT_REST_MINUTES
+        : next.method === 'music'
+          ? DEFAULT_MUSIC_MINUTES
+          : DEFAULT_REGULATION_MINUTES;
+    onChange({ ...patch, durationMinutes: minutes, durationChosen: false });
+  }
   const conditionLabel =
     state.condition === 'natural_recovery'
       ? '自然恢复'
@@ -72,13 +80,13 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
           <span>
             {EFFECT_EMOTION_OPTIONS.find((option) => option.value === state.emotion)?.label} ·{' '}
             {conditionLabel} · {options && `${options.rounds} 轮 × `}
-            {state.durationMinutes} 分钟
+            {formatConditionDuration(state.durationMinutes)}
           </span>
         </summary>
         <div className={styles.content}>
           <p className={form.noteCallout}>
-            诱发前、诱发后和条件结束时填写相同的 12 个情绪词，分别记录焦虑、悲伤和恐惧。题目采用 DEQ
-            三个分量表的中文研究译稿。
+            诱发前、诱发后和条件结束后各答一题。三次围绕同一目标情绪换用不同问法，均评 1–7
+            分，分差用于探索性比较。
           </p>
           <OptionGroup
             label="播放方案"
@@ -88,14 +96,11 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
             ]}
             selectedValue={options ? 'sequence' : 'single'}
             onSelect={(value) =>
-              onChange({
+              changePlan({
                 options:
                   value === 'sequence'
                     ? { rounds: 2, inductionCount: 1, regulationCount: 2 }
                     : undefined,
-                durationMinutes: defaultDuration(
-                  value === 'single' && state.condition === 'regulation',
-                ),
               })
             }
           />
@@ -124,7 +129,9 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
             </div>
           )}
           <label className={form.fieldLabel}>
-            <span className={form.fieldLabelText}>条件时长（分钟）</span>
+            <span className={form.fieldLabelText}>
+              {singleMusic ? '条件时长' : '条件时长（分钟）'}
+            </span>
             <select
               value={state.durationMinutes}
               onChange={(event) =>
@@ -134,9 +141,10 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
                 })
               }
             >
+              {singleMusic && <option value={DEFAULT_MUSIC_MINUTES}>30 秒</option>}
               {[1, 3, 5, 10, 15, 30].map((minutes) => (
                 <option key={minutes} value={minutes}>
-                  {minutes}
+                  {singleMusic ? formatConditionDuration(minutes) : minutes}
                 </option>
               ))}
             </select>
@@ -153,11 +161,7 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
               options={EFFECT_CONDITION_OPTIONS}
               selectedValue={state.condition}
               onSelect={(value) => {
-                if (value !== state.condition)
-                  onChange({
-                    condition: value,
-                    durationMinutes: defaultDuration(value === 'regulation' && !options),
-                  });
+                if (value !== state.condition) changePlan({ condition: value });
               }}
             />
             {state.condition === 'regulation' ? (
@@ -165,7 +169,7 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
                 label="调控手段"
                 options={EFFECT_METHOD_OPTIONS}
                 selectedValue={state.method}
-                onSelect={(value) => onChange({ method: value })}
+                onSelect={(value) => changePlan({ method: value })}
               />
             ) : (
               <p className={form.noteCallout} role="note">
@@ -181,8 +185,8 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
               {!options &&
                 state.condition === 'regulation' &&
                 (state.method === 'video'
-                  ? '本轮循环播放平静库第一段视频。'
-                  : '本轮选定一首曲目后循环播放。')}
+                  ? '从平静库随机抽取一段视频，本轮循环播放同一段。'
+                  : '诱发后评分完成后，可现场生成音乐或选择已有曲目。播放开始后计时，曲目较短时循环播放。')}
               比较不同条件时，请将自然恢复和调控时长设为一致。
             </p>
           </div>

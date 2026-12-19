@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunInput, EmitEventInput } from '../../src/experiment/api';
 import { recordingPlanKey } from '../../src/experiment/recordingPath';
-import type { DeqAnswers } from '../../src/mentalScale/instruments/deq';
+import type { PhaseAnswers } from '../../src/mentalScale/instruments/phaseRatings';
 import {
   createEffectEvaluationFlowState,
   parseFlowState,
@@ -27,7 +27,11 @@ function plan(): EffectSequence {
   };
 }
 
-const answers = { deq: {} } as DeqAnswers;
+const answers = {
+  pre_induction: { ratings: { beforeIntensity: 3 } },
+  baseline: { ratings: { afterVideoIntensity: 5 } },
+  post: { ratings: { afterConditionIntensity: 2 } },
+} satisfies Record<string, PhaseAnswers>;
 const pool = {
   kind: 'ready',
   entry: { videoId: 'first0', absolutePath: 'C:/clips/first0.mp4', fileName: 'first0.mp4' },
@@ -90,7 +94,9 @@ function setup(method: 'music' | 'video' = 'video', formal = true, sequence = pl
 async function start(run: ReturnType<typeof setup>) {
   const { execution } = run;
   expect(await execution.beginInduction(pool)).toBe(true);
-  expect(await execution.completeScaleMeasurement('pre_induction', answers)).toBe(true);
+  expect(await execution.completeScaleMeasurement('pre_induction', answers.pre_induction)).toBe(
+    true,
+  );
   return execution.bindPlayback().sequencePlayback!;
 }
 async function condition(run: ReturnType<typeof setup>) {
@@ -99,7 +105,7 @@ async function condition(run: ReturnType<typeof setup>) {
     await player.onOnset(i);
     await player.onEnd(i, false);
   }
-  await run.execution.completeScaleMeasurement('baseline', answers);
+  await run.execution.completeScaleMeasurement('baseline', answers.baseline);
   return run.execution.bindPlayback().sequencePlayback!;
 }
 
@@ -225,7 +231,7 @@ describe('multi-clip evaluation', () => {
         run.advance(1);
         await player.onEnd(1, false);
         expect(execution.getSnapshot().state.step).toBe(4);
-        await execution.completeScaleMeasurement('post', answers);
+        await execution.completeScaleMeasurement('post', answers.post);
         expect(events.map((e) => e.eventName)).toEqual([
           'pre_induction_scale_start',
           'pre_induction_scale_submit',
@@ -307,7 +313,7 @@ describe('multi-clip evaluation', () => {
     await player.onOnset(1);
     run.advance(30000);
     await player.onEnd(1, false);
-    await run.execution.completeScaleMeasurement('post', answers);
+    await run.execution.completeScaleMeasurement('post', answers.post);
     expect(run.events.filter((e) => e.eventName === 'trial_skip')).toMatchObject([
       { phaseInstanceId: 'run1:condition:0', mediaId: 'a0' },
     ]);

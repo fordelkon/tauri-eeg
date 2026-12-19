@@ -51,7 +51,7 @@ fn sample_input(user_id: &str, subject_id: Option<&str>, phase: &str) -> SaveSca
         raw_answers: json!({ "video-anxiety-tense": 2 }),
         emotion: Some("anxiety".to_string()),
         condition: None,
-        duration_minutes: Some(5),
+        duration_minutes: Some(5.0),
         regulation_skipped: false,
         measured_dimensions: None,
         experiment_run_id: None,
@@ -461,17 +461,17 @@ fn persists_emotion_duration_and_skip_flags() {
 
     let mut input = sample_input("user-1", Some(" subject-1 "), PHASE_POST);
     input.emotion = Some("  fear  ".to_string());
-    input.duration_minutes = Some(10);
+    input.duration_minutes = Some(10.0);
     input.regulation_skipped = true;
 
     let saved = save_scale_record(&conn, &input).expect("save record");
     assert_eq!(saved.emotion.as_deref(), Some("fear"));
-    assert_eq!(saved.duration_minutes, Some(10));
+    assert_eq!(saved.duration_minutes, Some(10.0));
     assert!(saved.regulation_skipped);
 
     let loaded = get_scale_record(&conn, &saved.id).expect("reload record");
     assert_eq!(loaded.emotion.as_deref(), Some("fear"));
-    assert_eq!(loaded.duration_minutes, Some(10));
+    assert_eq!(loaded.duration_minutes, Some(10.0));
     assert!(loaded.regulation_skipped);
 
     let listed = list_scale_records(&conn, None, None).expect("list records");
@@ -485,7 +485,7 @@ fn normalizes_blank_emotion_and_non_positive_durations() {
 
     let mut input = sample_input("user-1", None, PHASE_BASELINE);
     input.emotion = Some("   ".to_string());
-    input.duration_minutes = Some(0);
+    input.duration_minutes = Some(0.0);
 
     let saved = save_scale_record(&conn, &input).expect("save record");
     assert_eq!(saved.emotion, None);

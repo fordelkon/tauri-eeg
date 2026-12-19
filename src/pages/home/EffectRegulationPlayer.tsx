@@ -3,75 +3,154 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import Button from '@mui/material/Button';
 import type { GeneratedMusicHistoryItem } from '../../music/musicAssets';
 import { toPlayableVideoUrl } from '../../video/videoRegulationCatalog';
+import { EffectRestFixation } from './EffectRestFixation';
+import { useParticipantFullscreen } from './useParticipantFullscreen';
+import { canUseRehearsalTools } from '../../experiment/buildMode';
+import { TEST_SKIP_LABEL } from './useTestSkip';
+import type { EffectEvaluationFlowState } from './effectEvaluationFlow';
+import { MusicGenerator } from './MusicGenerator';
+import {
+  formatMusicDurationLabel,
+  formatMusicHistoryTime,
+  trimMusicHistoryForPlayer,
+} from './effectRegulationPlayerModel';
 import styles from './EffectEvaluation.module.css';
 
 type Props = {
   tracks: readonly GeneratedMusicHistoryItem[];
-  remainingSeconds: number | null;
-  interrupted?: boolean;
+  historyFailed: boolean;
+  state: EffectEvaluationFlowState;
+  onElapsed: () => void;
+  onSkip: () => void;
+  onExit: () => void;
   onPlaying: (mediaId: string, details?: unknown) => void;
   onError: () => void;
 };
 export default function EffectRegulationPlayer({
   tracks,
-  remainingSeconds,
-  interrupted,
+  historyFailed,
+  state,
+  onElapsed,
+  onSkip,
+  onExit,
   onPlaying,
   onError,
 }: Props) {
+  const { interrupted } = state;
+  const { enterFullscreen } = useParticipantFullscreen();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const onsetRef = useRef(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [active, setActive] = useState<GeneratedMusicHistoryItem | null>(null);
+  const [history, setHistory] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState<GeneratedMusicHistoryItem[]>([]);
+  const choices = trimMusicHistoryForPlayer([
+    ...generated,
+    ...tracks.filter((track) => !generated.some((item) => item.id === track.id)),
+  ]);
   const [ready, setReady] = useState(false);
   const [requested, setRequested] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const active = tracks.find((item) => item.id === activeId);
-  useEffect(() => {
-    if (remainingSeconds === 0 || interrupted) audioRef.current?.pause();
-  }, [remainingSeconds, interrupted]);
+  const stop = (complete: () => void) => {
+    audioRef.current?.pause();
+    complete();
+  };
   useEffect(() => {
     const audio = audioRef.current;
     return () => {
       audio?.pause();
     };
-  }, [activeId]);
+  }, [active]);
+  const select = (item: GeneratedMusicHistoryItem | null) => {
+    if (requested || interrupted || active === item) return;
+    setReady(false);
+    setActive(item);
+  };
   const start = () => {
-    if (!ready || !active || interrupted) return;
+    if (!ready || !active || interrupted || requested || !audioRef.current) return;
     setRequested(true);
+    void enterFullscreen();
     void audioRef.current?.play().catch(() => {
       setError('音乐播放失败，本次实验中断。');
       onError();
     });
   };
   return (
-    <section className={styles.regulationPlayer} aria-label="音乐调控准备与播放">
-      <p className={styles.panelHint} role="status">
-        {requested
-          ? '播放开始后自动计时，本次曲目已锁定。'
-          : '请选择一首音乐，预载完成后即可开始播放。'}
-      </p>
-      {tracks.length === 0 && !interrupted ? (
-        <p role="alert">暂无可播放音乐，请先在音乐调控页生成素材，再开始新的实验。</p>
-      ) : null}
-      <ul className={styles.musicHistoryList}>
-        {tracks.map((item, index) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              className={`${styles.musicHistoryItem} ${activeId === item.id ? styles.musicHistoryItemActive : ''}`}
-              disabled={requested || interrupted}
-              aria-pressed={activeId === item.id}
-              onClick={() => {
-                if (activeId === item.id) return;
-                setReady(false);
-                setActiveId(item.id);
+    <section
+      className={styles.regulationPlayer}
+      aria-label="音乐调控准备与播放"
+      data-music-preparation={(!requested && !interrupted) || undefined}
+    >
+      {requested && !interrupted && (
+        <EffectRestFixation
+          state={state}
+          onElapsed={() => stop(onElapsed)}
+          onSkip={() => stop(onSkip)}
+          onExit={onExit}
+        />
+      )}
+      {!requested && !interrupted && (
+        <>
+          <div className={styles.stageSecondaryRow}>
+            {choices.length > 0 && (
+              <Button
+                disabled={generating}
+                onClick={() => {
+                  select(null);
+                  setHistory(!history);
+                }}
+              >
+                {history ? '生成新音乐' : '使用已有曲目'}
+              </Button>
+            )}
+            {!history && active && <Button onClick={() => select(null)}>重新生成</Button>}
+          </div>
+          {historyFailed && !active && <p role="status">已有曲目读取失败，仍可生成新音乐。</p>}
+          <div hidden={history || !!active}>
+            <MusicGenerator
+              embedded
+              onGenerated={(item) => {
+                setGenerated((items) => trimMusicHistoryForPlayer([item, ...items]));
+                select(item);
               }}
-            >
-              曲目 {index + 1}
-            </button>
-          </li>
-        ))}
-      </ul>
+              onGeneratingChange={(busy) => {
+                setGenerating(busy);
+                if (busy) {
+                  select(null);
+                  setHistory(false);
+                }
+              }}
+            />
+          </div>
+          {active && !history && (
+            <p className={styles.panelHint} role="status">
+              已选中新生成的音乐 · {formatMusicDurationLabel(active.durationSeconds)}
+            </p>
+          )}
+        </>
+      )}
+      {history && !requested && (
+        <ul className={styles.musicHistoryList}>
+          {choices.map((item, index) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className={`${styles.musicHistoryItem} ${active === item ? styles.musicHistoryItemActive : ''}`}
+                disabled={interrupted}
+                aria-label={`曲目 ${index + 1}`}
+                aria-pressed={active === item}
+                onClick={() => select(item)}
+              >
+                曲目 {index + 1}
+                <span className={styles.musicHistoryItemMeta}>
+                  {formatMusicHistoryTime(item.createdAt)} ·{' '}
+                  {formatMusicDurationLabel(item.durationSeconds)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {active ? (
         <audio
           key={active.id}
@@ -81,7 +160,7 @@ export default function EffectRegulationPlayer({
           loop
           onCanPlay={() => setReady(true)}
           onPlaying={() => {
-            if (!onsetRef.current) {
+            if (requested && !interrupted && !onsetRef.current) {
               onsetRef.current = true;
               onPlaying(active.id, { path: active.filePath, prompt: active.prompt });
             }
@@ -92,10 +171,16 @@ export default function EffectRegulationPlayer({
           }}
         />
       ) : null}
-      {!requested ? (
-        <Button variant="contained" disabled={!ready || interrupted} onClick={start}>
-          {ready ? '开始播放并计时' : active ? '正在预载音乐…' : '请先选择音乐'}
-        </Button>
+      {!requested && active ? (
+        <>
+          <p className={styles.panelHint}>
+            播放时请睁眼注视中央十字，安静聆听。到时自动进入评分。按 Esc 可中止实验。
+            {canUseRehearsalTools(state.runMode) && ` 排练可按 ${TEST_SKIP_LABEL} 跳过。`}
+          </p>
+          <Button variant="contained" disabled={!ready || interrupted} onClick={start}>
+            {ready ? '开始播放并计时' : '正在预载音乐…'}
+          </Button>
+        </>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
     </section>

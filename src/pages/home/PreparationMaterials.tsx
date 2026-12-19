@@ -5,6 +5,7 @@ import styles from './ExperimentSettings.module.css';
 import guide from './ExperimentPreparation.module.css';
 import type { ExperimentDestination } from '../../experiment/preparation';
 import type { ParadigmVideoLibrary } from '../../paradigm/types';
+import type { EffectRegulationMethod } from './effectEvaluationFlow';
 type Props = {
   locked: boolean;
   desktop: boolean;
@@ -15,6 +16,7 @@ type Props = {
   setValidatedLibrary: (library: ParadigmVideoLibrary | null) => void;
   sequence: boolean;
   destination: ExperimentDestination;
+  method: EffectRegulationMethod | null;
   perform: (key: string, context: string, action: () => Promise<void>) => Promise<void>;
   busyClass: (key: string) => string;
 };
@@ -28,13 +30,22 @@ export default function PreparationMaterials({
   setValidatedLibrary,
   sequence,
   destination,
+  method,
   perform,
   busyClass,
 }: Props) {
+  const music = destination === 'effect' && method === 'music';
   return (
     <>
       <p className={guide.introduction}>
-        选择诱发与视频调控素材库。已有素材库会自动检查，无需每次重新选择。
+        {destination === 'paradigm'
+          ? '请选择范式视频素材库。'
+          : music
+            ? '本轮先观看诱发视频，评分后进入音乐调控。请选择诱发视频所在的素材库。'
+            : method === 'video'
+              ? '请选择包含诱发视频和调控视频的素材库。'
+              : '请选择诱发视频所在的素材库。'}
+        已保存的素材库会自动检查。
       </p>
       <label>
         素材库根目录
@@ -98,8 +109,10 @@ export default function PreparationMaterials({
           {librarySummary}
         </p>
       )}
-      {destination === 'effect' && !sequence && (
-        <p className={styles.muted}>音乐曲目需提前在音乐调控页准备；本页验证的是视频素材。</p>
+      {music && !sequence && (
+        <p className={styles.muted}>
+          评分后可直接生成音乐，也可以选择已有曲目。生成等待时间不计入调控时长。
+        </p>
       )}
     </>
   );

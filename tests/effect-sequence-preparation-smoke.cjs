@@ -89,6 +89,10 @@ async function run() {
               depression: clips('Depression'),
               fear: clips('Fear'),
             };
+          if (cmd === 'generate_music') {
+            window.generatedDuration = args.input.duration;
+            return { id: 'new', filePath: 'C:/music/new.wav', prompt: args.input.prompt };
+          }
           if (cmd === 'list_music_history') {
             window.historyLimit = args.limit;
             return Array.from({ length: 12 }, (_, i) => ({
@@ -157,10 +161,22 @@ async function run() {
     await step(/准备素材/);
     await page.getByText(/音乐需要 10.*至少 36 秒/).waitFor();
     assert.equal(await page.evaluate(() => window.historyLimit), 100);
+    await button('生成调控音乐').click();
+    const generator = page.getByRole('region', { name: '生成调控音乐' });
+    await button('生成舒缓音乐').waitFor();
+    assert.equal(await generator.getByRole('combobox', { name: '长度' }).inputValue(), '60');
+    for (const [name, value] of [[/^乐器/, '钢琴'], [/^风格/, '氛围']]) {
+      await generator.getByRole('button', { name }).click();
+      await generator.getByText(value, { exact: true }).click();
+      await button('关闭标签编辑器').click();
+    }
+    await button('生成 WAV').click();
+    await generator.getByText(/生成完成/).waitFor();
+    assert.equal(await page.evaluate(() => window.generatedDuration), 60);
     await page.evaluate(() => {
       window.audioDuration = 36;
     });
-    await button('重新检查').click();
+    await button('完成并重新检查').click();
     await ready.waitFor();
     const first = await draw();
     assert.equal(first.length, 14);

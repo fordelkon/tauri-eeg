@@ -4,7 +4,11 @@ import {
   parseFlowState,
   serializeFlowState,
 } from './effectEvaluationFlow';
-import { prepareEffectHandoff } from './effectPreparationHandoff';
+import {
+  prepareEffectHandoff,
+  readEffectDraft,
+  reviseSingleHandoff,
+} from './effectPreparationHandoff';
 
 const draft = {
   ...createEffectEvaluationFlowState(),
@@ -12,6 +16,31 @@ const draft = {
 };
 
 describe('settings to measurement handoff', () => {
+  it('keeps the new method pending review when leaving a revised video setup', () => {
+    let saved = serializeFlowState({
+      ...draft,
+      step: 1,
+      condition: 'regulation',
+      method: 'video',
+    });
+    const storage = {
+      getItem: () => saved,
+      setItem: (_: string, value: string) => {
+        saved = value;
+      },
+      removeItem: () => {},
+    };
+    const music = { ...draft, condition: 'regulation' as const, method: 'music' as const };
+    expect(reviseSingleHandoff(music, storage)).toBe(true);
+    expect(parseFlowState(saved)).toMatchObject({ step: 0, method: 'music', runId: null });
+    const restored = readEffectDraft(null, 'rehearsal', storage);
+    expect(prepareEffectHandoff(restored, storage)).toBe(true);
+    expect(parseFlowState(saved)).toMatchObject({ step: 1, method: 'music' });
+    saved = serializeFlowState({ ...draft, step: 2, runId: 'active' });
+    expect(reviseSingleHandoff(music, storage)).toBe(false);
+    expect(parseFlowState(saved)?.runId).toBe('active');
+  });
+
   it('opens the pre-induction assessment with the unified protocol before creating a run', () => {
     let value: string | null = null;
     const storage = {

@@ -16,6 +16,7 @@ import {
 } from './agentContext';
 import { classifyAgentIntent } from './agentIntent';
 import { runWorkspaceCommand, useWorkspaceCommandLabels } from './workspaceCommands';
+import { useMusicGenerationTarget } from './musicGenerationTarget';
 import { buildAgentMusicPreview } from './agentMusic';
 import {
   requestAgentPlannerRecommendation,
@@ -68,7 +69,9 @@ function isLocalFirstAction(actionId: AgentActionId | 'unknown'): actionId is Ag
 export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentOptions) {
   const workspacePrompts = useWorkspaceCommandLabels(pathname);
   const { currentUser } = useAuth();
-  const [phase, setPhase] = useState<AgentPhase>(() => getAgentPhaseForRoute(pathname));
+  const musicTarget = useMusicGenerationTarget();
+  const [routePhase, setPhase] = useState<AgentPhase>(() => getAgentPhaseForRoute(pathname));
+  const phase = musicTarget ? 'music_regulation' : routePhase;
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingAgentConfirmation | null>(
     null,
   );
@@ -97,7 +100,7 @@ export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentO
       plannerAbortRef.current?.abort();
       thinkingBuffer.dispose();
     };
-  }, [pathname, thinkingBuffer]);
+  }, [pathname, thinkingBuffer, musicTarget]);
 
   useEffect(() => {
     setPhase((currentPhase) => getAgentPhaseForRoute(pathname, currentPhase));
@@ -233,6 +236,13 @@ export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentO
             setMessage('请先登录后再生成调控音乐。');
             return;
           }
+          if (musicTarget) {
+            const reason = musicTarget({
+              duration: plannerDuration ?? preview.params.duration,
+              prompt: plannerPrompt ?? preview.params.prompt,
+            });
+            if (reason) return setMessage(reason);
+          }
           window.dispatchEvent(
             new CustomEvent('agent:music-prompt', {
               detail: {
@@ -243,8 +253,8 @@ export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentO
               },
             }),
           );
-          // Completion arrives via MUSIC_GENERATED_EVENT. Keep chat available
-          // during generation and record submission failures in the conversation.
+          if (musicTarget) return setMessage('已提交音乐生成请求，完成后请在页面核对曲目。');
+          if (pathname !== '/music-regulation') return;
           void generateMusic({
             duration: plannerDuration ?? preview.params.duration,
             prompt: plannerPrompt ?? preview.params.prompt,
@@ -275,7 +285,7 @@ export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentO
           setMessage('无法执行该操作。');
       }
     },
-    [currentUser, navigateTo, pathname, phase, pushTimeline, setMessage],
+    [currentUser, musicTarget, navigateTo, pathname, phase, pushTimeline, setMessage],
   );
 
   const queueOrExecute = useCallback(
@@ -474,7 +484,9 @@ export function useExperimentAgent({ pathname, navigateTo }: UseExperimentAgentO
     thinkingSteps,
     pendingConfirmation,
     phase,
-    quickPrompts: workspacePrompts ?? quickPrompts,
+    quickPrompts: musicTarget
+      ? quickPrompts.filter((p) => p !== '下一步')
+      : (workspacePrompts ?? quickPrompts),
     recentTimeline: timeline,
     recommendedPrompt,
     cancelPlanning,

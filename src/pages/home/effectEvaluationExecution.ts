@@ -2,7 +2,7 @@ import { canUseRehearsalTools } from '../../experiment/buildMode';
 import type { EffectExecutionDependencies } from './effectExecutionDependencies';
 export type { EffectExecutionDependencies } from './effectExecutionDependencies';
 import { requirePreparedRecording } from '../../experiment/recordingPath';
-import type { DeqAnswers } from '../../mentalScale/instruments/deq';
+import type { PhaseAnswers } from '../../mentalScale/instruments/phaseRatings';
 import type { ScalePhase } from '../../mentalScale/scaleRecordsApi';
 import { describeFriendlyError } from '../../ui/friendlyError';
 import type { VideoOnsetInfo } from '../../ui/videoFrameOnset';
@@ -333,7 +333,7 @@ export class EffectEvaluationExecution {
     return this.playbackFailure;
   };
 
-  completeScaleMeasurement = (phase: ScalePhase, answers: DeqAnswers): Promise<boolean> => {
+  completeScaleMeasurement = (phase: ScalePhase, answers: PhaseAnswers): Promise<boolean> => {
     const { runId, preInductionRecordId } = this.snapshot.state;
     const beforeInduction = phase === 'pre_induction';
     const step = beforeInduction ? 1 : phase === 'baseline' ? 2 : 4;
@@ -346,7 +346,7 @@ export class EffectEvaluationExecution {
         if (!current.runId) return false;
         const record = await this.dependencies.saveScale(current, phase, answers);
         if (this.snapshot.state.interrupted) return false;
-        // DEQ records are saved and linked atomically by saveScale.
+        // Phase ratings are saved and linked atomically by saveScale.
         if (beforeInduction) {
           await this.event('pre_induction_scale_submit', 'pre_induction_scale');
           if (this.snapshot.state.interrupted) return false;

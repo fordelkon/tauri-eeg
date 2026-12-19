@@ -45,7 +45,6 @@
 .content:global(.MuiDialogContent-root) {
   padding: 12px var(--sheet-inset) 20px;
   overscroll-behavior: contain;
-  counter-reset: word;
 }
 
 .shortcut {
@@ -59,11 +58,6 @@
   border: 0;
   padding: 0;
   margin: 0;
-  counter-increment: word;
-}
-
-.row + .row {
-  margin-top: 16px;
 }
 
 .row legend {
@@ -74,16 +68,7 @@
   font-weight: 600;
 }
 
-.row legend::before {
-  content: counter(word, decimal-leading-zero);
-  margin-right: 8px;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--ink) 70%, var(--surface-raised));
-}
-
-.row:focus-within legend,
-.row:focus-within legend::before {
+.row:focus-within legend {
   color: var(--calm-primary-hover);
 }
 
@@ -173,10 +158,6 @@
   margin-inline-end: auto;
 }
 
-.progress {
-  width: min(54%, 180px);
-}
-
 @media (max-width: 480px) {
   .paper:global(.MuiDialog-paper) {
     --sheet-inset: 12px;
@@ -196,9 +177,22 @@
   }
 }
 
-@media (max-height: 420px) {
+@media (max-height: 480px) {
   .heading {
-    padding-block: 10px;
+    padding-block: 10px 8px;
+  }
+  .content:global(.MuiDialogContent-root) {
+    padding-block: 8px;
+  }
+  .shortcut {
+    margin-bottom: 6px;
+  }
+  .row legend {
+    margin-bottom: 2px;
+    font-size: var(--text-base);
+  }
+  .choice span {
+    padding-block: 1px;
   }
   .actions:global(.MuiDialogActions-root) {
     padding-block: 6px;

@@ -1,5 +1,5 @@
 use super::{
-    emotion_changes, EmotionChange, ScaleRecord, DEQ_SCALE_ID, PHASE_BASELINE, PHASE_POST,
+    effect_scores, EmotionChange, ScaleRecord, EFFECT_SCALES, PHASE_BASELINE, PHASE_POST,
     PHASE_PRE_INDUCTION,
 };
 use serde::Serialize;
@@ -19,14 +19,17 @@ pub struct EffectHistoryEntry {
     pub scale_id: String,
     pub emotion: Option<String>,
     pub condition: Option<String>,
-    pub duration_minutes: Option<i64>,
+    pub duration_minutes: Option<f64>,
     pub regulation_skipped: bool,
 }
 
 /// Keep the three saved measurements together using their experiment run ID.
 pub fn build_effect_history(records: &[ScaleRecord]) -> Vec<EffectHistoryEntry> {
     let mut runs: BTreeMap<&str, BTreeMap<&str, &ScaleRecord>> = BTreeMap::new();
-    for record in records.iter().filter(|r| r.scale_id == DEQ_SCALE_ID) {
+    for record in records
+        .iter()
+        .filter(|r| EFFECT_SCALES.contains(&r.scale_id.as_str()))
+    {
         if let Some(run) = record.experiment_run_id.as_deref() {
             runs.entry(run).or_default().insert(&record.phase, record);
         }
@@ -38,7 +41,7 @@ pub fn build_effect_history(records: &[ScaleRecord]) -> Vec<EffectHistoryEntry> 
             let baseline = phases.get(PHASE_BASELINE)?;
             let post = phases.get(PHASE_POST)?;
             Some(EffectHistoryEntry {
-                emotion_changes: emotion_changes(first, baseline, post).ok()?,
+                emotion_changes: effect_scores(first, baseline, post).ok()?.emotion_changes,
                 experiment_run_id: run.to_owned(),
                 subject_id: post.subject_id.clone()?,
                 pre_induction_record_id: first.id.clone(),

@@ -17,14 +17,15 @@ export function checkEffectMaterials(
   method: EffectRegulationMethod | null,
   video: RegulationPoolStatus,
   music: MusicStatus,
+  requiresPlaylist = false,
 ): InductionPoolStatus {
   if (induction.kind !== 'ready') return induction;
   if (method === 'video' && video.kind === 'blocked') return video;
-  if (method === 'music' && music !== 'ready') {
+  if (method === 'music' && requiresPlaylist && music !== 'ready') {
     const messages = {
       loading: '正在检查音乐素材…',
       failed: '音乐记录读取失败，请返回实验设置后重试。',
-      empty: '当前账号没有可播放的音乐，请先在音乐调控页生成曲目，再从实验设置进入。',
+      empty: '未找到本轮计划的音乐，请返回实验设置核对曲目。',
     };
     return { kind: 'blocked', copy: messages[music] };
   }
@@ -65,6 +66,7 @@ export function useEffectRegulationPool(
     method,
     regulationPoolStatus,
     music,
+    Boolean(sequence),
   );
   return {
     inductionStatus:
@@ -76,7 +78,8 @@ export function useEffectRegulationPool(
             method === 'music' ? musicTracks : calm,
           )
         : status,
-    isInductionPoolLoading: materials.isLoading || history.isLoading,
+    isInductionPoolLoading: materials.isLoading || Boolean(sequence && history.isLoading),
+    musicHistoryFailed: history.failed,
     isRegulationPoolLoading: method === 'video' && materials.isLoading,
     regulationPoolStatus,
     musicTracks,

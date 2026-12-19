@@ -18,6 +18,10 @@ fn database() -> (Arc<Mutex<Connection>>, Service) {
 }
 
 fn setup() -> (Arc<Mutex<Connection>>, Service, Run) {
+    setup_music(5.0)
+}
+
+fn setup_music(minutes: f64) -> (Arc<Mutex<Connection>>, Service, Run) {
     let (db, service) = database();
     let run: Run = service
         .call(Box::new(move |w| {
@@ -28,7 +32,7 @@ fn setup() -> (Arc<Mutex<Connection>>, Service, Run) {
                 emotion: Some("anxiety".into()),
                 condition: Some("regulation".into()),
                 method: Some("music".into()),
-                duration_minutes: Some(5.0),
+                duration_minutes: Some(minutes),
                 mode: "formal".into(),
                 external_recording_confirmed: true,
                 expected_recording_name: None,
@@ -69,15 +73,36 @@ fn rating_input(run: &Run, phase: &str, intensity: u64) -> SaveScaleRecordInput 
         raw_answers: json!({"deq":items, "timeframe":"now"}),
         emotion: Some("anxiety".into()),
         condition: Some("regulation".into()),
-        duration_minutes: Some(5),
+        duration_minutes: run.input.duration_minutes,
         regulation_skipped: false,
         measured_dimensions: None,
         experiment_run_id: Some(run.run_id.clone()),
     }
 }
 
+fn target_rating(run: &Run, phase: &str, intensity: u64) -> SaveScaleRecordInput {
+    let mut input = rating_input(run, phase, intensity);
+    input.scale_id = "deq_zh_target_4_v1".into();
+    input.emotion = run.input.emotion.clone();
+    let (dimension, keys) = match input.emotion.as_deref().unwrap() {
+        "anxiety" => ("anxiety", ["dread", "anxiety", "worry", "nervous"]),
+        "depression" => ("sadness", ["sad", "empty", "grief", "lonely"]),
+        "fear" => ("fear", ["scared", "panic", "terror", "fear"]),
+        _ => unreachable!(),
+    };
+    input.dimension_scores.retain(|key, _| key == dimension);
+    input.measured_dimensions = Some(vec![dimension.into()]);
+    input.raw_answers["deq"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| keys.contains(&key.as_str()));
+    input
+}
+
 #[path = "deq_tests.rs"]
 mod deq_tests;
+#[path = "probe_tests.rs"]
+mod probe_tests;
 #[path = "sequence_tests.rs"]
 mod sequence_tests;
 

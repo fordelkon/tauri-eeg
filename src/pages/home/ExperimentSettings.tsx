@@ -16,6 +16,7 @@ import type { ParadigmSessionKind, ParadigmVideoLibrary } from '../../paradigm/t
 import PreparationReview from './PreparationReview';
 import PreparationNavigation from './PreparationNavigation';
 import PreparationMaterials from './PreparationMaterials';
+import { PreparationMusic } from './PreparationMusic';
 import PreparationConnection from './PreparationConnection';
 import PreparationRecording from './PreparationRecording';
 import PreparationSequence from './PreparationSequence';
@@ -73,6 +74,10 @@ export default function ExperimentSettings() {
     step > 0,
   );
   const awaitingPlan = sequence && (!schedule.plan || !!reviewError);
+  const redraw = () => {
+    if (schedule.plan && !updateEffectDraft({})) return;
+    schedule.redraw(schedule.plan);
+  };
   const plan = {
     userId: currentUser?.id ?? '',
     subjectId: effectDraft.subjectId.trim(),
@@ -371,19 +376,31 @@ export default function ExperimentSettings() {
                   setValidatedLibrary,
                   sequence,
                   destination,
+                  method: effectDraft.condition === 'regulation' ? effectDraft.method : null,
                   perform,
                   busyClass,
                 }}
               />
             )}
+            {step === 2 &&
+              sequence &&
+              !continuing &&
+              effectDraft.options &&
+              effectDraft.condition === 'regulation' &&
+              effectDraft.method === 'music' && (
+                <PreparationMusic
+                  options={effectDraft.options}
+                  minutes={effectDraft.durationMinutes}
+                  disabled={locked || schedule.checking}
+                  hasPlan={!!schedule.plan}
+                  recheck={redraw}
+                />
+              )}
             {sequence && (
               <PreparationSequence
                 draft={effectDraft}
                 {...{ schedule, step, locked, formal, goToStep }}
-                onRedraw={() => {
-                  if (schedule.plan && !updateEffectDraft({})) return;
-                  schedule.redraw(schedule.plan);
-                }}
+                onRedraw={redraw}
                 onEnd={() => {
                   if (updateEffectDraft({ options: undefined })) goToStep(0);
                 }}

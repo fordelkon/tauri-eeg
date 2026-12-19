@@ -29,6 +29,7 @@ export type EmotionChange = {
 };
 
 export type RegulationEffectSummaryView = {
+  scaleId?: string;
   subjectId: string | null;
   emotionChanges: EmotionChange[];
 };
@@ -50,7 +51,7 @@ export type PhaseInstrumentRecordInput = {
   regulationSkipped?: boolean;
 };
 
-/** Saves the DEQ answers and their run association in one operation. */
+/** Saves the phase ratings and their run association in one operation. */
 export function savePhaseInstrumentRecord(
   input: PhaseInstrumentRecordInput,
 ): Promise<ScaleRecordView> {

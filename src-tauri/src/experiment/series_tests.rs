@@ -6,7 +6,15 @@ use crate::{
 use std::path::Path;
 
 fn run_round(db: &Mutex<Connection>, s: &Service, round: u8) -> Run {
+    run_rating_round(db, s, round, scale_records::DEQ_SCALE_ID)
+}
+
+fn run_rating_round(db: &Mutex<Connection>, s: &Service, round: u8, scale_id: &str) -> Run {
     let mut request = input();
+    let target = scale_id != scale_records::DEQ_SCALE_ID;
+    if target {
+        request.emotion = Some("depression".into());
+    }
     request.subject_id = "=formula,subject".into();
     request.expected_recording_name = Some(format!("C:/round{round}.bdf"));
     let plan = request.materials.as_mut().unwrap();
@@ -15,14 +23,23 @@ fn run_round(db: &Mutex<Connection>, s: &Service, round: u8) -> Run {
     let run = start(s, request).unwrap();
     let submit = |stage: &str, phase: &str, score: u64| {
         emit(s, &run, &format!("{stage}_start"), stage, "").unwrap();
-        let mut rating = rating_input(&run, phase, score);
+        let mut rating = match scale_id {
+            scale_records::PROBE_SCALE_ID => probe_tests::probe_rating(&run, phase, score),
+            scale_records::DEQ_TARGET_SCALE_ID => target_rating(&run, phase, score),
+            _ => rating_input(&run, phase, score),
+        };
         rating.subject_id = Some(run.input.subject_id.clone());
         save_measurement(&db.lock().unwrap(), &rating).unwrap();
         emit(s, &run, &format!("{stage}_submit"), stage, "").unwrap();
     };
     submit("pre_induction_scale", "pre_induction", round.into());
     for (phase, id) in [("induction:0", "a"), ("induction:1", "b")] {
-        emit(s, &run, "anxiety_video_start", phase, id).unwrap();
+        let onset = if target {
+            "depression_video_start"
+        } else {
+            "anxiety_video_start"
+        };
+        emit(s, &run, onset, phase, id).unwrap();
         emit(s, &run, "induction_video_end", phase, id).unwrap();
     }
     submit("pre_scale", "baseline", 6);
@@ -32,6 +49,37 @@ fn run_round(db: &Mutex<Connection>, s: &Service, round: u8) -> Run {
     }
     submit("post_scale", "post", 2);
     finish(s, &run, false).unwrap()
+}
+
+#[test]
+fn target_series_and_batch_keep_sadness_in_its_own_columns() {
+    for scale_id in ["effect_emotion_probe_zh_v1", "deq_zh_target_4_v1"] {
+        verify_target_report(scale_id);
+    }
+}
+
+fn verify_target_report(scale_id: &str) {
+    let (db, service) = database();
+    let run = run_rating_round(&db, &service, 1, scale_id);
+    let data = detail(&service, &run.run_id);
+    crate::experiment::effect_sequence::audit(&data).unwrap();
+    let mut mixed = data.clone();
+    mixed["scales"][1]["record"]["scaleId"] = json!("deq_zh_state_12_v1");
+    assert!(crate::experiment::effect_sequence::audit(&mixed).is_err());
+    let conn = db.lock().unwrap();
+    let (csv, count) =
+        crate::experiment::report::series_csv(&conn, "operator", &run.run_id).unwrap();
+    assert_eq!(count, 1);
+    let row = csv.lines().nth(1).unwrap();
+    assert!(
+        row.ends_with(&format!(",2,2,{scale_id},,,,,,1,6,2,5,-4,,,,,")),
+        "{row}"
+    );
+    let records = scale_records::completed_effect_records(&conn).unwrap();
+    let history = scale_records::build_effect_history(&records);
+    assert_eq!(history[0].emotion_changes[0].dimension, "sadness");
+    let batch = scale_records::build_batch_effect_report_csv(&history);
+    assert!(batch.ends_with(&format!(",{scale_id},,,5,-4,,")), "{batch}");
 }
 
 fn export(

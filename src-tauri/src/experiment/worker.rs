@@ -238,12 +238,7 @@ impl Worker {
         if input.mode == "formal" && !self.status.tested {
             return Err("Trigger test has not passed since the last connection.".into());
         }
-        if input
-            .duration_minutes
-            .is_some_and(|n| !n.is_finite() || !(1.0..=30.0).contains(&n))
-        {
-            return Err("Duration must be 1–30 minutes.".into());
-        }
+        super::validation::validate_duration(&input)?;
         if input.kind == "effect_evaluation"
             && (![Some("anxiety"), Some("depression"), Some("fear")]
                 .contains(&input.emotion.as_deref())

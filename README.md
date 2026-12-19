@@ -29,7 +29,7 @@
 
 - ⚡ **硬件事件打标**：专为 **BioSemi ActiveTwo** 系统量身定制，Rust 后端独占串口发送 8 位并行 TTL 脉冲，具备 8ms 硬件锁存与 $\ge 12\text{ms}$ 防粘包保护窗口。
 - 🎬 **多模态实验范式管理**：标准化情绪诱发视频库（抑郁 / 焦虑 / 恐惧 / 平静），支持自然恢复、音乐调控与视频调控实验闭环。
-- 📋 **心理测量全流程自动化**：效果评价统一使用 DEQ 的焦虑、悲伤、恐惧分量表，比较诱发前、诱发后及条件后的情绪变化。逐试次范式使用 SAM。
+- 📋 **心理测量全流程自动化**：效果评价按预选的焦虑、悲伤或恐惧目标，三个阶段各用一种问法评 1 题，比较诱发前、诱发后及条件后的变化。逐试次范式使用 SAM。
 - 🧬 **BIDS 规范数据导出**：自动生成符合国际标准的 BIDS 文件命名（`sub-*_ses-*_task-*.bdf`），实验日志一键导出为标准的 `events.tsv` 与 `manifest.json`。
 - 🛡️ **数据只读解耦与持久化**：脑电 BDF 生数据只读隔离，实验元数据采用本地嵌入式 **SQLite (WAL 模式)** 存储，保障科研数据真实性与可复现性。
 
@@ -222,7 +222,7 @@ tauri-eeg/
 - 📖 [实验标准操作规程 (SOP)](docs/biosemi-operation.md) — 5 步向导使用、电极偏置检查与实验全流程说明。
 - ⚡ [硬件打标与串口实现规范](docs/biosemi-trigger-implementation.md) — FTDI 驱动配置、时钟锁存机制与异常恢复。
 - 🧪 [实验范式与电生理协议](docs/paradigm-protocol.md) — 诱发-恢复-调控设计、洗脱期及注视十字规范。
-- 📊 [效果评价量表](docs/momentary-assessment.md) — DEQ 三时点填写与结果解读。[逐试次 SAM](docs/scale-instruments.md)。
+- 📊 [效果评价量表](docs/momentary-assessment.md) — 三时点单题填写与结果解读。[逐试次 SAM](docs/scale-instruments.md)。
 - 🎞️ [视频素材库技术要求](docs/video-library-requirements.md) — 编码格式、色彩空间与时长校验规范。
 
 ---

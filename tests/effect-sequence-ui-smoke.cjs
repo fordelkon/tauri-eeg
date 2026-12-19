@@ -3,6 +3,7 @@
 // Local v1 library paths are served by Vite; no serial device or database is used.
 const { chromium } = require('playwright-core');
 const assert = require('node:assert/strict');
+const { assertAnxietyForm, assertAnxietyRecord, assertResultRows } = require('./effect-phase-ratings.cjs');
 const origin = process.env.EFFECT_SEQUENCE_URL || 'http://127.0.0.1:1420';
 const formal = process.argv.includes('--formal');
 const fullFirstInduction = process.argv.includes('--full-first-induction');
@@ -88,14 +89,15 @@ function prepare(mediaOrigin) {
           return { id: 'scale-' + scales.length };
         case 'compute_regulation_effect':
           return {
-            emotionChanges: ['anxiety', 'sadness', 'fear'].map((dimension) => ({
-              dimension,
+            scaleId: 'effect_emotion_probe_zh_v1',
+            emotionChanges: [{
+              dimension: 'anxiety',
               preInduction: 3,
               baseline: 3,
               post: 3,
               inductionChange: 0,
               conditionChange: 0,
-            })),
+            }],
           };
         case 'experiment_list':
           return runs.map((r, i) => ({
@@ -120,14 +122,14 @@ function prepare(mediaOrigin) {
 async function rate(page, phase) {
   const dialog = page.getByRole('dialog', { name: '此刻的情绪感受' });
   await dialog.getByText(phase, { exact: true }).waitFor({ timeout: 42000 });
-  assert.equal(await dialog.locator('input:checked').count(), 0);
+  const question = await assertAnxietyForm(dialog, phase);
   const submit = button(dialog, '提交评分');
-  assert.ok(await submit.isDisabled());
-  await button(dialog, '定位未填项').click();
-  for (let i = 0; i < 12; i++) await page.keyboard.press('3');
-  assert.equal(await dialog.locator('input:checked').count(), 12);
+  await dialog.locator('input[type="radio"]').first().focus();
+  await page.keyboard.press('3');
+  assert.equal(await dialog.locator('input:checked').count(), 1);
   await submit.click();
   await dialog.waitFor({ state: 'hidden' });
+  assertAnxietyRecord(await page.evaluate(() => window.scales.at(-1)), question, 3);
 }
 
 async function phase(page, round, name, method) {
@@ -219,6 +221,7 @@ async function run(browser, method) {
       await rate(page, '诱发后');
       await phase(page, round, 'condition', method);
       await rate(page, '条件结束后');
+      await assertResultRows(page);
       await page.getByLabel('本组实验进度').waitFor();
       if (process.env.SEQUENCE_IMAGES && round === 1) {
         await page.getByLabel('本组实验进度').scrollIntoViewIfNeeded();
@@ -329,7 +332,7 @@ async function run(browser, method) {
     console.log(
       method,
       formal ? 'formal' : 'rehearsal',
-      'verified two runs, 8 clips, 6 DEQs,',
+      'verified two runs, 8 clips, 6 single-item ratings,',
       events.length,
       'software events. Simulated IPC.',
     );

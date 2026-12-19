@@ -8,7 +8,7 @@ import {
   type RegulationEffectSummaryView,
   type PhaseInstrumentRecordInput,
 } from './scaleRecordsApi';
-import { buildDeqMeasurement, DEQ_SCALE_ID, deqItems, type DeqAnswers } from './instruments/deq';
+import { buildPhaseMeasurement, PHASE_SCALE_ID } from './instruments/phaseRatings';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
@@ -19,7 +19,7 @@ function lastSaveInput(): PhaseInstrumentRecordInput {
   return (calls[calls.length - 1]?.[1] as { input: PhaseInstrumentRecordInput }).input;
 }
 
-describe('DEQ measurements', () => {
+describe('Phase ratings', () => {
   beforeEach(() => {
     vi.mocked(invoke).mockResolvedValue(undefined);
   });
@@ -28,31 +28,29 @@ describe('DEQ measurements', () => {
     vi.clearAllMocks();
   });
 
-  const deqInput = {
+  const phaseInput = {
     userId: 'user-1',
     subjectId: ' subj-009 ',
     experimentRunId: 'run-1',
-    ...buildDeqMeasurement({
-      deq: Object.fromEntries(deqItems.map(({ id }) => [id, 4])) as DeqAnswers['deq'],
-    }),
+    ...buildPhaseMeasurement({ ratings: { afterConditionIntensity: 4 } }, 'anxiety', 'post'),
     phase: 'post' as const,
   };
 
   it('persists an explicit phase with a trimmed subject for the wizard flow', async () => {
-    await savePhaseInstrumentRecord(deqInput);
+    await savePhaseInstrumentRecord(phaseInput);
 
     const input = lastSaveInput();
     expect(input.subjectId).toBe('subj-009');
     expect(input.phase).toBe('post');
-    expect(input.scaleId).toBe(DEQ_SCALE_ID);
-    expect(input.dimensionScores).toEqual({ anxiety: 4, sadness: 4, fear: 4 });
-    expect(input.rawAnswers).toEqual(deqInput.rawAnswers);
-    expect(input.measuredDimensions).toEqual(['anxiety', 'sadness', 'fear']);
+    expect(input.scaleId).toBe(PHASE_SCALE_ID);
+    expect(input.dimensionScores).toEqual({ anxiety: 4 });
+    expect(input.rawAnswers).toEqual(phaseInput.rawAnswers);
+    expect(input.measuredDimensions).toEqual(['anxiety']);
   });
 
   it('forwards the run id and defaults optional context fields', async () => {
     await savePhaseInstrumentRecord({
-      ...deqInput,
+      ...phaseInput,
     });
 
     const input = lastSaveInput();
@@ -62,14 +60,15 @@ describe('DEQ measurements', () => {
     expect(input.regulationSkipped).toBe(false);
 
     await savePhaseInstrumentRecord({
-      ...deqInput,
+      ...phaseInput,
+      ...buildPhaseMeasurement({ ratings: { afterVideoIntensity: 4 } }, 'anxiety', 'baseline'),
       phase: 'baseline',
     });
   });
 
   it('forwards the wizard run context (emotion, condition, duration, skip)', async () => {
     await savePhaseInstrumentRecord({
-      ...deqInput,
+      ...phaseInput,
       emotion: 'anxiety',
       condition: 'regulation',
       durationMinutes: 5,
@@ -83,14 +82,18 @@ describe('DEQ measurements', () => {
     expect(input.regulationSkipped).toBe(true);
   });
 
-  it('sends the run owning the pre-induction DEQ measurement to the atomic save', async () => {
+  it('sends the run owning the pre-induction rating to the atomic save', async () => {
     await savePhaseInstrumentRecord({
-      ...deqInput,
-      scaleId: 'deq_zh_state_12_v1',
+      ...phaseInput,
       experimentRunId: 'run-1',
+      ...buildPhaseMeasurement({ ratings: { beforeIntensity: 4 } }, 'anxiety', 'pre_induction'),
       phase: 'pre_induction',
     });
-    expect(lastSaveInput()).toMatchObject({ experimentRunId: 'run-1', phase: 'pre_induction' });
+    expect(lastSaveInput()).toMatchObject({
+      experimentRunId: 'run-1',
+      phase: 'pre_induction',
+      scaleId: 'effect_emotion_probe_zh_v1',
+    });
   });
 
   it('resolves the saved record id so baseline/post can be paired', async () => {
@@ -98,14 +101,14 @@ describe('DEQ measurements', () => {
       id: 'rec-post-1',
       userId: 'user-1',
       subjectId: 'subj-009',
-      scaleId: DEQ_SCALE_ID,
+      scaleId: PHASE_SCALE_ID,
       phase: 'post',
       dimensionScores: {},
       rawAnswers: {},
       createdAt: '2026-08-26T10:00:00+00:00',
     });
 
-    const record = await savePhaseInstrumentRecord(deqInput);
+    const record = await savePhaseInstrumentRecord(phaseInput);
 
     expect(record.id).toBe('rec-post-1');
   });

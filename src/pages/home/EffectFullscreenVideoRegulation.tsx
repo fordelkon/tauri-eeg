@@ -63,7 +63,8 @@ export function EffectFullscreenVideoRegulation({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isMediaReady, setIsMediaReady] = useState(false);
-  const activeAsset = assets[selectDefaultVideoIndex(assets)] ?? null;
+  // Keep preload, onset logging and all loops on the same draw.
+  const [activeAsset] = useState(() => assets[selectDefaultVideoIndex(assets)] ?? null);
   const handleFirstPlaying = useFirstVideoFrameOnset((onset) => {
     if (!activeAsset) return;
     onPlaying(activeAsset.videoId, {

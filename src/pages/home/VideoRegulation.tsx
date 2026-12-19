@@ -22,6 +22,7 @@ import { RegulationSessionBanner } from './regulationSessionBanner';
 import { VideoRegulationPlayerModal } from './VideoRegulationPlayerModal';
 import { useParticipantFullscreen } from './useParticipantFullscreen';
 import { usePauseMediaOnChange } from './useRegulationMedia';
+import { selectDefaultVideoIndex } from './effectRegulationPlayerModel';
 import { useEffectRegulationContext } from './useEffectRegulationContext';
 import styles from './VideoRegulation.module.css';
 import browserStyles from './VideoRegulationBrowser.module.css';
@@ -289,6 +290,19 @@ export default function VideoRegulation() {
           <div className={`${styles.panelHeader} grid`}>
             <span>当前可用素材</span>
             <strong>{visibleVideos.length} 个视频</strong>
+            <button
+              type="button"
+              className={styles.libraryButton}
+              disabled={loadingLibrary || !visibleVideos.length}
+              onClick={() => {
+                const video = visibleVideos[selectDefaultVideoIndex(visibleVideos)];
+                if (!video) return;
+                void enterFullscreen();
+                setActiveVideo(video);
+              }}
+            >
+              随机播放
+            </button>
           </div>
           {loadingLibrary ? (
             <div className={styles.emptyState} role="status">

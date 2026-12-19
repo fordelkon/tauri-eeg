@@ -16,7 +16,7 @@
 
 运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib experiment::bdf_tests` 检查合成文件、错配与分卷。另可下载 [BioSemi 公开测试文件](https://www.biosemi.com/download/BDFtestfiles.zip)，将 `BDF_TEST_DIR` 指向含两个 BDF 的解压目录，运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib experiment::bdf_tests::vendor_samples -- --ignored`。厂商文件只验证读数，正式运行仍须用本次 BDF 与日志检查。
 
-为核对发布页面，可在构建后执行 `pnpm exec vite preview --port 1421`，并在另一终端运行 `node tests/biosemi-ui-smoke.cjs --release`。脚本使用 Edge 和模拟设备，检查旧排练偏好、正式录制前置条件及第一次 DEQ 填写。用 `cargo test --manifest-path src-tauri/Cargo.toml --lib --features tauri/custom-protocol` 核对发布协议的后端限制。
+为核对发布页面，可在构建后执行 `pnpm exec vite preview --port 1421`，并在另一终端运行 `node tests/biosemi-ui-smoke.cjs --release`。脚本使用 Edge 和模拟设备，检查旧排练偏好、正式录制前置条件及首次单题自评。用 `cargo test --manifest-path src-tauri/Cargo.toml --lib --features tauri/custom-protocol` 核对发布协议的后端限制。
 
 多素材准备使用 `node tests/effect-sequence-preparation-smoke.cjs`，以 `SEQUENCE_PREP_URL` 指向开发服务。该脚本模拟媒体元数据，覆盖素材不足、排程、重验、确认失效和跨轮准备。
 

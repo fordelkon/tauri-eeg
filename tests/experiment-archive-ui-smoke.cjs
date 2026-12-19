@@ -1,5 +1,6 @@
 // Run against a local preview with Playwright Core and Edge. All IPC is simulated.
 const assert = require('node:assert/strict');
+const { assertResultRows } = require('./effect-phase-ratings.cjs');
 const { chromium } = require('playwright-core');
 
 const userId = 'archive-preview';
@@ -73,6 +74,7 @@ async function main() {
               return { connected: false, portName: null, activeRunId: null };
             case 'compute_regulation_effect':
               return {
+                scaleId: 'deq_zh_state_12_v1',
                 subjectId: record.subjectId,
                 emotionChanges: ['anxiety', 'sadness', 'fear'].map((dimension) => ({
                   dimension,
@@ -228,6 +230,8 @@ async function main() {
       );
     }, run);
     await page.goto(new URL('/effect-evaluation', page.url()).href);
+    // A restored 12-item evaluation still has all three observed dimensions.
+    await assertResultRows(page, ['焦虑', '悲伤', '恐惧']);
     const directExport = page.getByRole('button', { name: '导出实验日志' });
     const link = page.getByRole('button', { name: '核验并关联本次 BDF' });
     await link.waitFor();

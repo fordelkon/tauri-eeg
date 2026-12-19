@@ -13,9 +13,11 @@ import styles from './MusicRegulation.module.css';
  */
 export const GenerationProgressPanel = memo(function GenerationProgressPanel({
   deviceLabel,
+  embedded,
   onCancel,
 }: {
   deviceLabel: string;
+  embedded: boolean;
   onCancel: () => void;
 }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -36,7 +38,9 @@ export const GenerationProgressPanel = memo(function GenerationProgressPanel({
         <strong>已等待 {formatTime(elapsedSeconds)}</strong>
       </div>
       <p className={styles.generationHint}>
-        可以离开本页，任务会在后台继续生成，完成后曲目自动出现在「生成记录」中。
+        {embedded
+          ? '请留在本页等待。生成期间不计入调控时长。'
+          : '可以离开本页，任务会在后台继续生成，完成后曲目自动出现在「生成记录」中。'}
       </p>
       <button className={styles.cancelGenerationButton} type="button" onClick={onCancel}>
         取消等待

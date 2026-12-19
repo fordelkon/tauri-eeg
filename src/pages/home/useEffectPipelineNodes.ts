@@ -5,7 +5,7 @@ import type { EffectEvaluationFlowState } from './effectEvaluationFlow';
 /**
  * Timeline view-model for the effect-evaluation page: recomputed only when a
  * field the pure pipeline derivation actually reads changes (step, subjectId,
- * condition, durationMinutes, regulationStartedAtMs, regulationSkipped, and
+ * condition, method, durationMinutes, regulationStartedAtMs, regulationSkipped, and
  * the two record ids — keep this list in sync with
  * `deriveEffectPipelineNodes`) or when the result summary's existence flips.
  * Unrelated dispatches (e.g. the event log badge flip) keep the same node objects,
@@ -30,6 +30,7 @@ export function useEffectPipelineNodes(
       state.preInductionRecordId,
       state.subjectId,
       state.condition,
+      state.method,
       state.durationMinutes,
       state.regulationStartedAtMs,
       state.regulationSkipped,

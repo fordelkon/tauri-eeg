@@ -75,7 +75,7 @@ async function main() {
     }
     await page.getByRole('button', { name: /^治愈动画/ }).click();
     await waitForCount(1);
-    await plays().first().click();
+    await page.getByRole('button', { name: '随机播放', exact: true }).click();
     const player = page.getByLabel('视频调节播放器', { exact: true });
     await player.waitFor();
     assert.equal(decodeURIComponent(await player.locator('video').getAttribute('src')), 'https://asset.localhost/C:\\smoke\\video_paradigm\\Calm\\healing_animation\\calm_vid01.mp4');
@@ -102,6 +102,7 @@ async function main() {
     await waitForCount(1);
     await search.fill('不存在的视频');
     await waitForCount(0);
+    assert.equal(await page.getByRole('button', {name: '随机播放', exact: true}).isDisabled(), true);
     await search.fill('');
     await waitForCount(3);
     if (output) await page.screenshot({ path: path.join(output, 'video-library.png'), fullPage: true });

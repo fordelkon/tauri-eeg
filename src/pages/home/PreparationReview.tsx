@@ -2,7 +2,11 @@ import type { ExperimentDestination, PreparationReadiness } from '../../experime
 import type { ExperimentPreferences } from '../../experiment/settings';
 import type { TriggerStatus } from '../../experiment/api';
 import type { EffectPreparationDraft } from './effectPreparationHandoff';
-import { EFFECT_EMOTION_OPTIONS, EFFECT_METHOD_OPTIONS } from './effectEvaluationFlow';
+import {
+  EFFECT_EMOTION_OPTIONS,
+  EFFECT_METHOD_OPTIONS,
+  formatConditionDuration,
+} from './effectEvaluationFlow';
 import type { ParadigmSessionKind } from '../../paradigm/types';
 import { sessionKindShortLabels } from '../../paradigm/paradigmSessionKinds';
 import styles from './ExperimentSettings.module.css';
@@ -33,6 +37,10 @@ export default function PreparationReview({
   goToStep,
 }: Props) {
   const formal = !__EXPERIMENT_DEV__ || formalModeSelected;
+  const music =
+    destination === 'effect' &&
+    effectDraft.condition === 'regulation' &&
+    effectDraft.method === 'music';
   return (
     <>
       <p className={guide.introduction}>
@@ -62,8 +70,8 @@ export default function PreparationReview({
             <div>
               <dt>测量方案</dt>
               <dd>
-                状态情绪评分 · {effectDraft.options ? '每轮' : ''}三次各 12 项 ·{' '}
-                {effectDraft.durationMinutes} 分钟
+                目标情绪评分 · {effectDraft.options ? '每轮' : ''}三次各 1 题 ·{' '}
+                {formatConditionDuration(effectDraft.durationMinutes)}
               </dd>
             </div>
           </>
@@ -89,7 +97,13 @@ export default function PreparationReview({
           </dd>
         </div>
         <div>
-          <dt>{destination === 'effect' && effectDraft.options ? '素材计划' : '视频素材'}</dt>
+          <dt>
+            {destination === 'effect' && effectDraft.options
+              ? '素材计划'
+              : music
+                ? '诱发视频库'
+                : '视频素材'}
+          </dt>
           <dd>{readiness.steps.materials === 'ready' ? '已验证' : '需要验证'}</dd>
         </div>
         <div>
@@ -132,9 +146,11 @@ export default function PreparationReview({
         </div>
       )}
       <p className={styles.muted}>
-        {destination === 'effect'
-          ? '进入后请将界面交给参与者，先填写观看视频前的感受。'
-          : '进入后核对素材并开始，才创建实验记录。'}
+        {destination === 'paradigm'
+          ? '进入后核对素材并开始，才创建实验记录。'
+          : music
+            ? '本轮流程为诱发前评分 → 诱发视频 → 诱发后评分 → 音乐调控 → 调控后评分。'
+            : '进入后请将界面交给参与者，先填写观看视频前的感受。'}
       </p>
     </>
   );

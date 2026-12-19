@@ -1,6 +1,7 @@
 import { isEffectSequence, type EffectSequence } from '../effectSequence';
 import {
   DEFAULT_REGULATION_MINUTES,
+  DEFAULT_MUSIC_MINUTES,
   DEFAULT_REST_MINUTES,
   EFFECT_CONDITION_OPTIONS,
   EFFECT_EMOTION_OPTIONS,
@@ -149,8 +150,14 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
     return null;
   }
 
-  const durationMinutes = clampDurationMinutes(candidate.durationMinutes);
   const { sequence, sequencePending } = candidate;
+  const durationMinutes =
+    !sequence &&
+    condition === 'regulation' &&
+    method === 'music' &&
+    candidate.durationMinutes === DEFAULT_MUSIC_MINUTES
+      ? DEFAULT_MUSIC_MINUTES
+      : clampDurationMinutes(candidate.durationMinutes);
   if (
     sequence !== undefined &&
     (!isEffectSequence(sequence, condition) ||

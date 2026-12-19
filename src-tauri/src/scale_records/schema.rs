@@ -46,9 +46,11 @@ fn ensure_scale_records_columns(conn: &Connection) -> Result<(), String> {
             "condition",
             "ALTER TABLE scale_records ADD COLUMN condition TEXT",
         ),
+        // Existing SQLite INTEGER-affinity columns also retain 0.5 as REAL.
+        // Reading both old whole minutes and new fractions as f64 needs no rewrite.
         (
             "duration_minutes",
-            "ALTER TABLE scale_records ADD COLUMN duration_minutes INTEGER",
+            "ALTER TABLE scale_records ADD COLUMN duration_minutes REAL",
         ),
         (
             "regulation_skipped",

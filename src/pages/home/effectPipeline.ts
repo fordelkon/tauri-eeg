@@ -1,6 +1,7 @@
 import {
   EFFECT_FLOW_STEPS,
   EFFECT_FLOW_STEP_COUNT,
+  formatConditionDuration,
   type EffectEventLogStatus,
   type EffectEvaluationFlowState,
   type EffectFlowStep,
@@ -51,7 +52,7 @@ export type EffectPipelineOptions = {
 
 const SHORT_ID_LENGTH = 8;
 
-const SCALE_STAGE_HINT = '请按此刻的感受，为每个情绪词选择强度。';
+const SCALE_STAGE_HINT = '请根据此刻的感受选择一个分数。';
 
 function shortId(id: string): string {
   return `${id.slice(0, SHORT_ID_LENGTH)}…`;
@@ -94,7 +95,7 @@ function stageCopyFor(
         };
       if (!state.preInductionRecordId)
         return { stageTitle: '记录观看前的感受', stageHint: SCALE_STAGE_HINT };
-      return { stageTitle: '观看视频', stageHint: '准备好后开始播放，观看至结束' };
+      return { stageTitle: '观看视频', stageHint: '观看结束后请先评分，再进入下一阶段。' };
     case 2:
       return {
         stageTitle: '记录此刻状态',
@@ -108,10 +109,15 @@ function stageCopyFor(
             stageTitle: '静息恢复',
             stageHint: `接下来 ${state.durationMinutes} 分钟请安静坐好，到点会有提醒`,
           }
-        : {
-            stageTitle: '体验所选素材',
-            stageHint: `接下来 ${state.durationMinutes} 分钟请跟随播放内容，到点会有提醒`,
-          };
+        : state.method === 'music'
+          ? {
+              stageTitle: '音乐调控',
+              stageHint: `请睁眼注视中央十字，聆听 ${formatConditionDuration(state.durationMinutes)}，到时自动进入评分。`,
+            }
+          : {
+              stageTitle: '视频调控',
+              stageHint: `接下来 ${state.durationMinutes} 分钟请跟随播放内容，到点会有提醒`,
+            };
     case 4:
       return {
         stageTitle: '再次记录此刻状态',

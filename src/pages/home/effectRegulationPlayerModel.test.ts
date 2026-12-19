@@ -40,9 +40,12 @@ describe('shouldPauseAt (embedded player to-zero auto pause)', () => {
   });
 });
 
-describe('selectDefaultVideoIndex (first usable catalog entry)', () => {
-  test('picks the first entry of a non-empty catalog', () => {
-    expect(selectDefaultVideoIndex([videoAsset('a'), videoAsset('b')])).toBe(0);
+describe('selectDefaultVideoIndex (random draw from the eligible pool)', () => {
+  test('can select every entry, including the last one', () => {
+    const videos = ['a', 'b', 'c'].map(videoAsset);
+    expect(selectDefaultVideoIndex(videos, () => 0)).toBe(0);
+    expect(selectDefaultVideoIndex(videos, () => 0.5)).toBe(1);
+    expect(selectDefaultVideoIndex(videos, () => 0.999)).toBe(2);
     expect(selectDefaultVideoIndex([videoAsset('a')])).toBe(0);
   });
 
