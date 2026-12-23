@@ -30,7 +30,7 @@
 - ⚡ **硬件事件打标**：专为 **BioSemi ActiveTwo** 系统量身定制，Rust 后端独占串口发送 8 位并行 TTL 脉冲，具备 8ms 硬件锁存与 $\ge 12\text{ms}$ 防粘包保护窗口。
 - 🎬 **多模态实验范式管理**：标准化情绪诱发视频库（抑郁 / 焦虑 / 恐惧 / 平静），支持自然恢复、音乐调控与视频调控实验闭环。
 - 📋 **心理测量全流程自动化**：效果评价按预选的焦虑、悲伤或恐惧目标，三个阶段各用一种问法评 1 题，比较诱发前、诱发后及条件后的变化。逐试次范式使用 SAM。
-- 🧬 **BIDS 规范数据导出**：自动生成符合国际标准的 BIDS 文件命名（`sub-*_ses-*_task-*.bdf`），实验日志一键导出为标准的 `events.tsv` 与 `manifest.json`。
+- 🧬 **实验记录与脑电核对**：按被试、访视、任务和运行编号预留 BDF 文件名。导出软件日志后，可对照 BDF 的 Status 通道生成事件表和区间表。文件命名参考 BIDS，完整 BIDS 数据集还需整理事件和采集元数据。
 - 🛡️ **数据只读解耦与持久化**：脑电 BDF 生数据只读隔离，实验元数据采用本地嵌入式 **SQLite (WAL 模式)** 存储，保障科研数据真实性与可复现性。
 
 ---
@@ -67,9 +67,16 @@ flowchart LR
     end
 
     subgraph Analysis ["离线分析"]
-        MNE["Python MNE / EEGLAB\n(mask=0x0000FF 提取事件)"]
+        Audit["核对实验日志与 Status"]
+        Tables["bdf_events.tsv 和 bdf_windows.tsv"]
+        MNE["MNE 直接读取连续脑电"]
+        FIF["可选的 FIF 注释和 EEG 分窗"]
+        BDF -.->|只读| Audit
+        Core -.->|实验日志| Audit
+        Audit -->|核对通过| Tables
         BDF -.-> MNE
-        Core -.->|导出 events.tsv| MNE
+        Tables -.->|定位各段| MNE
+        MNE -.->|运行分窗脚本| FIF
     end
 ```
 
@@ -178,7 +185,10 @@ BDF 事件时间只表示硬件标记在采样时间轴上的位置。屏幕亮�
 
 ### 用 MNE 读取 BDF 并核对事件
 
-关联 BDF 后点击「导出实验日志」会只读回查 Status。通过核对的完整正式运行会额外导出采样点和区间。详见[文件与核对规则](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)和 [MNE 读取与事件核对示例](docs/biosemi-operation.md#用-mne-读取-bdf-并核对事件)。
+**请保留 ActiView 保存的所有原始 BDF 分卷和对应的实验日志。** MNE 可以直接读取 BDF。关联后点击「导出实验日志」，应用只读核对 Status。通过核对后，`bdf_events.tsv` 给出每个硬件标记的位置，`bdf_windows.tsv` 给出每段刺激的范围。两张表都不含脑电波形。详见[文件与核对规则](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)。
+
+- **查看完整波形或提取整段刺激**：按[直接读取 BDF 的示例](docs/biosemi-mne-segmentation.md#直接读取-bdf-中的整段脑电)操作，无需生成 FIF。
+- **反复使用固定长度的 EEG 窗口**：在仓库根目录运行 `uv run tools/eeg/segment.py "实验日志导出目录"`。脚本另存 MNE 注释和分窗结果，默认每窗 2 秒。详见[可选的 FIF 导出](docs/biosemi-mne-segmentation.md#从导出文件到-mne)。
 
 ### 按实验条件核对事件序列
 

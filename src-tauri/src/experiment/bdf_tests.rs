@@ -70,6 +70,22 @@ impl Drop for Fixture {
 
 const EFFECT: [u8; 10] = [60, 2, 10, 70, 71, 51, 52, 72, 73, 61];
 
+/// Re-run the production audit on a local export without modifying the source.
+#[test]
+#[ignore = "requires BDF_RUN_MANIFEST and a new BDF_AUDIT_OUT directory"]
+fn local_run_audit() {
+    let source = std::env::var_os("BDF_RUN_MANIFEST").unwrap();
+    let dest = PathBuf::from(std::env::var_os("BDF_AUDIT_OUT").unwrap());
+    let data: Value = serde_json::from_slice(&std::fs::read(source).unwrap()).unwrap();
+    std::fs::create_dir(&dest).unwrap();
+    let summary = super::bdf_audit::export(&dest, &data).unwrap().unwrap();
+    assert_eq!(summary["matched"], true, "{summary}");
+    let audit: Value =
+        serde_json::from_slice(&std::fs::read(dest.join("bdf_audit.json")).unwrap()).unwrap();
+    assert_eq!(audit["skippedCrossFileWindows"], 0);
+    println!("{summary} {}", audit["timing"]);
+}
+
 fn effect() -> Value {
     let mut events = Vec::new();
     for code in EFFECT {
@@ -94,17 +110,32 @@ fn export_pairs_hardware_only_and_uses_status_samples_without_touching_raw_data(
     let f = Fixture::new();
     let result = f.export(&EFFECT, "good", |_| {});
     assert_eq!(result["bdfAudit"]["matched"], true, "{result}");
+    assert!(result["bdfAudit"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("最短回零间隔 4 个采样点"));
     let report: Value = serde_json::from_str(&f.read("good/bdf_audit.json")).unwrap();
     assert_eq!(report["files"][0]["statusHz"], 1024.0);
     assert_eq!(report["files"][0]["pulses"][1]["widthSamples"], 8);
     assert_eq!(report["files"][0]["pulses"][1]["sample"], 252);
     assert_eq!(report["files"][0]["channels"][0]["hz"], 32.0);
+    assert_eq!(
+        report["timing"],
+        json!({"minLowGapSamples":4,"minPulseWidthMs":7.8125,"maxPulseWidthMs":7.8125})
+    );
     let events = f.read("good/bdf_events.tsv");
     assert_eq!(events.lines().count(), 11);
+    let gaps: Vec<_> = events
+        .lines()
+        .map(|l| l.rsplit('\t').next().unwrap())
+        .collect();
+    assert_eq!(&gaps[..4], ["low_gap_samples", "n/a", "234", "4"]);
     assert!(events.contains("0.24609375\t0\tanxiety_video_start\t2\t252\t"));
     assert!(!events.contains("pre_induction_scale"));
     assert!(f.read("good/events.tsv").contains("pre_induction_scale"));
     let windows = f.read("good/bdf_windows.tsv");
+    assert!(windows.lines().next().unwrap().ends_with("\theld_ms"));
+    assert!(windows.lines().skip(1).all(|l| l.ends_with("\tn/a")));
     assert!(windows.contains("0.24609375\t0.01171875\tinduction\t252\t264\t"));
     assert!(windows.contains("natural_recovery"));
     assert!(!windows.contains("music"));
@@ -145,6 +176,11 @@ fn no_inferred_labels_on_bad_recording_or_incomplete_run() {
         assert!(!f.0.join(name).join("bdf_windows.tsv").exists());
         assert!(f.0.join(name).join("manifest.json").exists());
     }
+    let empty: Value = serde_json::from_str(&f.read("empty/bdf_audit.json")).unwrap();
+    assert_eq!(
+        empty["timing"],
+        json!({"minLowGapSamples":null,"minPulseWidthMs":null,"maxPulseWidthMs":null})
+    );
     let result = write_export(&f.0.join("unlinked"), effect()).unwrap();
     assert!(result.get("bdfAudit").is_none());
     assert!(!f.0.join("unlinked/bdf_audit.json").exists());
@@ -160,6 +196,8 @@ fn music_and_video_recovery_are_distinct_from_induction() {
         let result = f.export(&codes, method, |data| {
             data["run"]["condition"] = json!("regulation");
             data["run"]["method"] = json!(method);
+            data["events"][7]["details"] = json!({"media":{"heldMs":50}});
+            data["events"][8]["details"] = json!({"media":{"heldMs":13.75}});
             for (i, verb) in [(0, "start"), (1, "end")] {
                 let e = &mut data["events"][7 + i];
                 e["code"] = json!(codes[5 + i]);
@@ -168,7 +206,9 @@ fn music_and_video_recovery_are_distinct_from_induction() {
         });
         assert_eq!(result["bdfAudit"]["matched"], true, "{result}");
         let windows = f.read(&format!("{method}/bdf_windows.tsv"));
-        assert!(windows.contains(&format!("{method}_regulation")));
+        assert!(windows.lines().any(
+            |line| line.contains(&format!("{method}_regulation")) && line.ends_with("\t13.75")
+        ));
         assert!(windows.contains("induction"));
     }
 }
@@ -199,9 +239,12 @@ fn multi_volume_keeps_file_local_time_and_never_invents_a_cross_volume_interval(
         .unwrap()
         .contains("1 个跨卷"));
     assert!(!f.read("split/bdf_windows.tsv").contains("\tinduction\t"));
-    assert!(f
-        .read("split/bdf_events.tsv")
-        .contains("induction_video_end\t10\t10\t2\t1024"));
+    let points = f.read("split/bdf_events.tsv");
+    let first_in_second = points.lines().nth(3).unwrap();
+    assert!(first_in_second.contains("induction_video_end\t10\t10\t2\t1024"));
+    assert!(first_in_second.ends_with("\tn/a"));
+    let report: Value = serde_json::from_str(&f.read("split/bdf_audit.json")).unwrap();
+    assert_eq!(report["timing"]["minLowGapSamples"], 4);
 }
 
 #[test]
@@ -274,6 +317,12 @@ fn invalid_status_and_overlapping_pulses_are_not_silently_aligned() {
         data["run"]["bdfFiles"] = json!([path]);
         let result = write_export(&f.0.join(name), data).unwrap();
         assert_eq!(result["bdfAudit"]["matched"], false, "{name}");
+        if name == "no-gap" {
+            let report: Value = serde_json::from_str(&f.read("no-gap/bdf_audit.json")).unwrap();
+            assert_eq!(report["timing"]["minLowGapSamples"], 0);
+            assert_eq!(report["timing"]["minPulseWidthMs"], 7.8125);
+            assert_eq!(report["timing"]["maxPulseWidthMs"], 242.0 * 1000.0 / 1024.0);
+        }
     }
 }
 

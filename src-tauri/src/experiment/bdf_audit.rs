@@ -15,6 +15,7 @@ struct Edge<'a> {
     hz: f64,
     pulse: &'a Pulse,
     gap_difference_ms: Option<f64>,
+    low_gap_samples: Option<u64>,
 }
 
 fn field(v: &Value) -> String {
@@ -199,16 +200,17 @@ fn write_tables(
     edges: &[Edge],
 ) -> Result<usize, String> {
     let run = &data["run"];
-    let mut points=String::from("onset\tduration\ttrial_type\tvalue\tstatus_sample\tfile_index\tstatus_hz\twidth_samples\twidth_ms\trun_id\tsequence\tevent_id\ttrial_id\tmedia_id\tsource\tframe_wait_ms\tqueue_wait_ms\tgap_difference_ms\n");
-    let mut periods=String::from("onset\tduration\ttrial_type\tstart_status_sample\tstop_status_sample_exclusive\tfile_index\tstatus_hz\trun_id\ttrial_id\tmedia_id\ttarget_emotion\tquality\tsam_valence\tsam_arousal\tsam_dominance\tstart_event_id\tstop_event_id\tsource\n");
+    let mut points=String::from("onset\tduration\ttrial_type\tvalue\tstatus_sample\tfile_index\tstatus_hz\twidth_samples\twidth_ms\trun_id\tsequence\tevent_id\ttrial_id\tmedia_id\tsource\tframe_wait_ms\tqueue_wait_ms\tgap_difference_ms");
+    let mut periods=String::from("onset\tduration\ttrial_type\tstart_status_sample\tstop_status_sample_exclusive\tfile_index\tstatus_hz\trun_id\ttrial_id\tmedia_id\ttarget_emotion\tquality\tsam_valence\tsam_arousal\tsam_dominance\tstart_event_id\tstop_event_id\tsource");
     let sequence =
         (run["protocolVersion"] == effect_sequence::VERSION).then_some(&run["materials"]);
     if sequence.is_some() {
         for header in [&mut points, &mut periods] {
-            header.pop();
-            header.push_str("\tseries_id\tround\tsegment_index\n");
+            header.push_str("\tseries_id\tround\tsegment_index");
         }
     }
+    points.push_str("\tlow_gap_samples\n");
+    periods.push_str("\theld_ms\n");
     let mut split = 0;
     for (i, (e, edge)) in events.iter().zip(edges).enumerate() {
         let columns = if let Some(plan) = sequence {
@@ -236,7 +238,7 @@ fn write_tables(
             .gap_difference_ms
             .map_or_else(|| "n/a".into(), |v| format!("{v:.3}"));
         points.push_str(&format!(
-            "{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\n",
+            "{}\t0\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\t{}\n",
             onset,
             field(&e["event"]),
             p.code,
@@ -253,7 +255,9 @@ fn write_tables(
             field(&e["source"]),
             field(&e["details"]["onset"]["observedAfterPlayingMs"]),
             field(&e["queueWaitMs"]),
-            gap_difference
+            gap_difference,
+            edge.low_gap_samples
+                .map_or_else(|| "n/a".into(), |n| n.to_string())
         ));
         let Some(kind) = window(p.code) else {
             continue;
@@ -274,8 +278,13 @@ fn write_tables(
         } else {
             &trial["emotion"]
         };
+        // Playback telemetry is optional. Keep the measured BDF interval unchanged.
+        let held_ms = events[i + 1]["details"]["media"]["heldMs"]
+            .as_f64()
+            .filter(|ms| *ms >= 0.0)
+            .map_or_else(|| "n/a".into(), |ms| ms.to_string());
         periods.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}{columns}\t{held_ms}\n",
             onset,
             duration,
             kind,
@@ -331,11 +340,15 @@ pub fn export(dest: &Path, data: &Value) -> Result<Option<Value>, String> {
         .iter()
         .enumerate()
         .flat_map(|(index, s)| {
-            s.pulses.iter().map(move |pulse| Edge {
+            s.pulses.iter().enumerate().map(move |(i, pulse)| Edge {
                 file: index + 1,
                 hz: s.status_hz,
                 pulse,
                 gap_difference_ms: None,
+                low_gap_samples: i.checked_sub(1).map(|j| {
+                    let prev = &s.pulses[j];
+                    pulse.sample - prev.sample - prev.width_samples
+                }),
             })
         })
         .collect();
@@ -344,7 +357,7 @@ pub fn export(dest: &Path, data: &Value) -> Result<Option<Value>, String> {
         None => check(data, &events, &scans, &mut edges),
     };
     let mut skipped = 0;
-    let message = match &result {
+    let mut message = match &result {
         Ok(()) => {
             skipped = write_tables(dest, data, &events, &edges)?;
             if skipped > 0 {
@@ -355,8 +368,23 @@ pub fn export(dest: &Path, data: &Value) -> Result<Option<Value>, String> {
         }
         Err(msg) => format!("{msg} 未生成自动切段表。"),
     };
+    let min_gap = edges.iter().filter_map(|e| e.low_gap_samples).min();
+    let min_width = edges.iter().map(|e| e.pulse.width_ms).reduce(f64::min);
+    let max_width = edges.iter().map(|e| e.pulse.width_ms).reduce(f64::max);
+    if result.is_ok() {
+        if let (Some(gap), Some(low), Some(high)) = (min_gap, min_width, max_width) {
+            message.push_str(&format!(
+                "脉宽 {low:.2}–{high:.2} ms，卷内最短回零间隔 {gap} 个采样点。"
+            ));
+        }
+    }
     let summary = json!({"matched":result.is_ok(),"expected":events.len(),"observed":edges.len(),"message":message});
-    let audit = json!({"summary":summary,"runId":data["run"]["runId"],"mask":255,"sampleBase":0,"fileIndexBase":1,
+    let timing = json!({
+        "minLowGapSamples": min_gap,
+        "minPulseWidthMs": min_width,
+        "maxPulseWidthMs": max_width,
+    });
+    let audit = json!({"summary":summary,"timing":timing,"runId":data["run"]["runId"],"mask":255,"sampleBase":0,"fileIndexBase":1,
         "maxGapDifferenceMs":MAX_GAP_DIFFERENCE_MS,"expectedCodes":events.iter().map(|e|&e["code"]).collect::<Vec<_>>(),
         "filePaths":paths,"readComplete":paths.len()==scans.len(),"skippedCrossFileWindows":skipped,"files":scans});
     fs::write(

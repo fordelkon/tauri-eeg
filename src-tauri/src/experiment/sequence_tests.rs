@@ -293,7 +293,10 @@ fn ordered_media_boundaries_preserve_run_and_round_identity() {
                     &end,
                     phase,
                     id,
-                    Some(json!({"index":i,"elapsedMs":150001,"slotMs":150000,"skipped":false})),
+                    Some(
+                        json!({"index":i,"elapsedMs":150001,"slotMs":150000,"skipped":false,
+                        "media":{"heldMs":12.5}}),
+                    ),
                 )
                 .unwrap();
                 codes.extend([code, code + 1]);
@@ -309,20 +312,26 @@ fn ordered_media_boundaries_preserve_run_and_round_identity() {
         let data = detail(&s, &run.run_id);
         let audit = write_export(&f.0.join("ok"), data.clone()).unwrap();
         assert_eq!(audit["bdfAudit"]["matched"], true, "{audit}");
-        for table in ["bdf_events.tsv", "bdf_windows.tsv"] {
+        for (table, column, b, c) in [
+            ("bdf_events.tsv", "low_gap_samples", "4", "4"),
+            ("bdf_windows.tsv", "held_ms", "n/a", "12.5"),
+        ] {
             let contents = f.read(&format!("ok/{table}"));
             assert!(contents
                 .lines()
                 .next()
                 .unwrap()
-                .ends_with("\tseries_id\tround\tsegment_index"));
+                .ends_with(&format!("\tseries_id\tround\tsegment_index\t{column}")));
             assert!(contents
                 .lines()
-                .any(|l| l.contains("\tb\t") && l.ends_with("\tseries-A\t1\t1")));
+                .any(|l| l.contains("\tb\t") && l.ends_with(&format!("\tseries-A\t1\t1\t{b}"))));
             if method != "natural" {
-                assert!(contents
-                    .lines()
-                    .any(|l| l.contains("\tc\t") && l.ends_with("\tseries-A\t1\t0")));
+                assert!(
+                    contents
+                        .lines()
+                        .any(|l| l.contains("\tc\t")
+                            && l.ends_with(&format!("\tseries-A\t1\t0\t{c}")))
+                );
             }
         }
         for key in [

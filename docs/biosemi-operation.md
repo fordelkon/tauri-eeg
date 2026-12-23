@@ -109,6 +109,8 @@
 
 ### 导出文件和自动切段条件
 
+**归档时请同时保存原始 BDF 的所有分卷和本次导出目录。** 应用只记录 BDF 路径并读取 Status。点击「导出实验日志」不会复制、移动或改写 BDF，也不会生成 FIF。换电脑或移动文件后，请重新关联同一轮的各卷并导出，核对报告中的路径和卷序。
+
 | 文件 | 使用方法 |
 |---|---|
 | `manifest.json`、`events.tsv`、`trials.json` | 软件记录，未关联 BDF 也能导出。清单含原始事件详情和量表，`hardwareReceiptVerified: false` 表示软件本身没有硬件回执。量表 T0 两行没有硬件码 |
@@ -118,6 +120,8 @@
 
 两张 BDF 表的 `file_index` 从 1 开始，对应核对报告的 `filePaths`。每卷从保存的首样本 0 开始，`onset` 和 `duration` 以秒为单位。采样点为 **Status 通道** 的索引，若其他通道采样率不同，按时间换算。跨卷区间不自动拼接，跳过数量见 `skippedCrossFileWindows`。按 `run_id` 与 `trial_id` 关联实验及量表，按 `event_id` 对照原始事件。
 
+核对一致时，界面显示脉宽范围和同卷相邻脉冲之间最短的回零间隔。报告的 `timing` 记录 `minPulseWidthMs`、`maxPulseWidthMs`、`minLowGapSamples`，无可比较的脉冲时对应指标为 null。事件表的 `low_gap_samples` 是上一脉冲回零后到本次开始之间的零样本数，每卷首个为 n/a。区间表的 `held_ms` 是播放器报告的片尾等待毫秒数，缺少记录时为 n/a。两项均不修改实测区间。
+
 自动切段适用于完成的正式 v1 与多素材 v2 运行。检查日志写入状态、协议顺序、码值、试次与素材对应关系、相邻脉冲回零和文件边界。分卷还要有一致的通道配置、可识别且递增的开始时间，每卷至少有一个标记。连续两个同卷标记的 BDF 间隔与后端间隔相差超过 1 秒时，按可能错配处理。此值为工程筛查阈值，不能用于判定 ERP 精度。中止、缺标、多标、顺序错误或读取失败时只保留软件日志与核对报告，不补标、不强配。序列一致仍须核对被试、文件归属、实际时长与波形。
 
 多素材 v2 两表追加 `series_id`、`round`（从 1 开始）与 `segment_index`（每个媒体阶段各自从 0 开始，非媒体事件填 n/a）。以运行、阶段和段号共同识别片段，同样的码值会重复。调控时长按各有效区间计算，不把换片等待算作刺激。每轮的三次自评 属于整轮，不应直接当作每个视频或每首音乐的独立标签。
@@ -125,6 +129,8 @@
 [BioSemi ActiveTwo 状态位](https://www.biosemi.com/faq/trigger_signals.htm)以低位为 bit 0。报告按卷列出 bit 20 为低、bit 22 为高的样本数，可结合具体设备和 ActiView 记录检查 CMS 范围及电池提示。它们不参与事件匹配。信号质量与物理刺激延迟另行验证，详见[采集与分析设计](eeg-acquisition-study.md)。
 
 ### 用 MNE 读取 BDF 并核对事件
+
+已有区间表时，可[直接从 BDF 提取整段脑电](biosemi-mne-segmentation.md#直接读取-bdf-中的整段脑电)。需要保存等长窗口供反复分析时，再运行[可选的 MNE 分窗脚本](biosemi-mne-segmentation.md#从导出文件到-mne)。下方代码用于快速查看单个 BDF 的事件起点，无法单独判断脉冲是否都已回零。
 
 ActiveTwo 的 `Status` 轨道为 24 位复合通道。在 MNE-Python 中提取低 8 位 Trigger 时，使用 `mask=0x0000FF` 屏蔽高位状态字。时间换算读取文件中的实际采样率，不固定假设为 1024 Hz 或 2048 Hz。
 
@@ -143,7 +149,7 @@ events = mne.find_events(
     mask=0x0000FF,  # 十进制 255
     mask_type="and",
     shortest_event=1,  # 按 1 个样本检查最短事件长度
-    consecutive=False,
+    consecutive=True,
 )
 
 # 3. 输出码值与相对 BDF 起点的时间，核对次数、顺序和阶段时长
