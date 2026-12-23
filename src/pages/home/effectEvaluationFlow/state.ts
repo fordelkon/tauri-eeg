@@ -37,6 +37,9 @@ const EVENT_LOG_STATUS_VALUES: EffectEventLogStatus[] = [
 const FLOW_STATE_VERSION = 7;
 
 export type EffectEvaluationFlowState = {
+  hardwareTest?: boolean;
+  musicId?: string;
+  preparedBy?: string;
   sequence?: EffectSequence;
   sequencePending?: boolean;
   version: typeof FLOW_STATE_VERSION;
@@ -78,6 +81,38 @@ export function createEffectEvaluationFlowState(): EffectEvaluationFlowState {
     interrupted: false,
     regulationStartedAtMonotonicMs: null,
     eventLogStatus: 'not-started',
+  };
+}
+
+/** Carry only operator choices into an unapproved single-run draft. */
+export function nextConditionDraft(
+  previous: EffectEvaluationFlowState,
+  userId: string | null,
+  mode: EffectEvaluationFlowState['runMode'],
+): EffectEvaluationFlowState | null {
+  if (
+    !userId ||
+    previous.preparedBy !== userId ||
+    previous.runMode !== mode ||
+    previous.step !== 5 ||
+    previous.eventLogStatus !== 'saved' ||
+    previous.interrupted ||
+    !previous.runId ||
+    !previous.postRecordId ||
+    (previous.sequence && previous.sequence.round < previous.sequence.rounds.length)
+  )
+    return null;
+  const { subjectId, emotion, condition, durationMinutes, method, hardwareTest } = previous;
+  return {
+    ...createEffectEvaluationFlowState(),
+    subjectId,
+    emotion,
+    condition,
+    method,
+    durationMinutes,
+    hardwareTest,
+    runMode: mode,
+    preparedBy: userId,
   };
 }
 
@@ -151,6 +186,22 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   }
 
   const { sequence, sequencePending } = candidate;
+  if (
+    candidate.hardwareTest !== undefined &&
+    (typeof candidate.hardwareTest !== 'boolean' ||
+      (candidate.hardwareTest && candidate.runMode !== 'formal'))
+  )
+    return null;
+  if (candidate.preparedBy !== undefined && typeof candidate.preparedBy !== 'string') return null;
+  if (
+    candidate.musicId !== undefined &&
+    (typeof candidate.musicId !== 'string' ||
+      !candidate.musicId.trim() ||
+      sequence ||
+      condition !== 'regulation' ||
+      method !== 'music')
+  )
+    return null;
   const durationMinutes =
     !sequence &&
     condition === 'regulation' &&
@@ -226,6 +277,9 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   return {
     version: FLOW_STATE_VERSION,
     step: step as EffectFlowStep,
+    ...(candidate.hardwareTest ? { hardwareTest: true } : {}),
+    ...(candidate.preparedBy ? { preparedBy: candidate.preparedBy } : {}),
+    ...(candidate.musicId ? { musicId: candidate.musicId } : {}),
     ...(sequence ? { sequence } : {}),
     ...(sequencePending ? { sequencePending } : {}),
     subjectId,

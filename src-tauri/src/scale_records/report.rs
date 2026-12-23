@@ -1,4 +1,4 @@
-use super::{EffectHistoryEntry, EmotionChange, ScaleRecord, DEQ_ITEMS};
+use super::{EffectHistoryEntry, EmotionChange, LinkedMeasurement, ScaleRecord, DEQ_ITEMS};
 use chrono::Utc;
 
 /// Quotes a CSV field when it contains a separator, quote, or line break;
@@ -20,7 +20,7 @@ pub(crate) fn emotion_columns(changes: &[EmotionChange]) -> [Option<&EmotionChan
 }
 
 pub fn build_batch_effect_report_csv(entries: &[EffectHistoryEntry]) -> String {
-    let mut header = "subject_id,emotion,condition,duration_minutes,regulation_skipped,run_id,baseline_created_at,post_created_at,exported_at,scale_id".to_string();
+    let mut header = "subject_id,emotion,condition,duration_minutes,regulation_skipped,run_id,baseline_created_at,post_created_at,exported_at,method,scale_id".to_string();
     for (dimension, _) in DEQ_ITEMS {
         header.push_str(&format!(
             ",{dimension}_induction_change,{dimension}_condition_change"
@@ -42,6 +42,7 @@ pub fn build_batch_effect_report_csv(entries: &[EffectHistoryEntry]) -> String {
             csv_field(&entry.baseline_created_at),
             csv_field(&entry.post_created_at),
             csv_field(&exported_at),
+            csv_field(entry.method.as_deref().unwrap_or_default()),
             csv_field(&entry.scale_id),
         ];
         for change in emotion_columns(&entry.emotion_changes) {
@@ -62,15 +63,16 @@ pub fn build_batch_effect_report_csv(entries: &[EffectHistoryEntry]) -> String {
 }
 
 pub fn export_evaluation(
-    first: &ScaleRecord,
+    linked: &LinkedMeasurement,
     baseline: &ScaleRecord,
     post: &ScaleRecord,
     csv: bool,
 ) -> Result<String, String> {
+    let first = &linked.record;
     let changes = super::effect_scores(first, baseline, post)?.emotion_changes;
     let exported_at = chrono::Utc::now().to_rfc3339();
     if csv {
-        let mut lines = vec!["subject_id,scale_id,emotion,condition,duration_minutes,regulation_skipped,dimension,pre_induction,baseline,post,induction_change,condition_change,pre_induction_record_id,baseline_record_id,post_record_id,pre_induction_created_at,baseline_created_at,post_created_at,exported_at".to_string()];
+        let mut lines = vec!["subject_id,scale_id,emotion,condition,duration_minutes,regulation_skipped,dimension,pre_induction,baseline,post,induction_change,condition_change,pre_induction_record_id,baseline_record_id,post_record_id,pre_induction_created_at,baseline_created_at,post_created_at,exported_at,method".to_string()];
         for change in changes {
             lines.push(
                 [
@@ -95,15 +97,23 @@ pub fn export_evaluation(
                     baseline.created_at.clone(),
                     post.created_at.clone(),
                     exported_at.clone(),
+                    csv_field(linked.method.as_deref().unwrap_or_default()),
                 ]
                 .join(","),
             );
+        }
+        if linked.hardware_test {
+            lines[0].push_str(",hardware_test");
+            for line in &mut lines[1..] {
+                line.push_str(",true");
+            }
         }
         return Ok(format!("{CSV_BOM}{}", lines.join("\r\n")));
     }
     serde_json::to_string_pretty(&serde_json::json!({
         "scaleId":post.scale_id, "subjectId":post.subject_id, "emotion":post.emotion, "condition":post.condition,
         "durationMinutes":post.duration_minutes, "regulationSkipped":post.regulation_skipped,
+        "hardwareTest":linked.hardware_test, "method":linked.method,
         "preInductionRecordId":first.id, "baselineRecordId":baseline.id, "postRecordId":post.id,
         "preInductionCreatedAt":first.created_at,"baselineCreatedAt":baseline.created_at,"postCreatedAt":post.created_at,
         "preInductionRawAnswers":first.raw_answers.value()?,"baselineRawAnswers":baseline.raw_answers.value()?,

@@ -97,6 +97,8 @@ describe('effect evaluation execution', () => {
             userId: 'user',
             subjectId: 'A',
             kind: 'effect_evaluation',
+            emotion: 'anxiety',
+            durationMinutes: 1,
             condition: 'natural_recovery',
           }),
         }),

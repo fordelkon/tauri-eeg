@@ -1,5 +1,6 @@
 mod auth;
 mod bdf_destination;
+mod bdf_probe;
 mod config;
 mod db;
 mod effect_reports;
@@ -550,6 +551,7 @@ pub fn run() {
             login_user,
             reset_user_password,
             bdf_destination::reserve_bdf_destination,
+            bdf_probe::inspect_reserved_bdf,
             load_paradigm_video_library,
             build_paradigm_queue,
             experiment::trigger_list_ports,

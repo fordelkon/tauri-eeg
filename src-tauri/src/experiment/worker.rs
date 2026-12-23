@@ -209,8 +209,16 @@ impl Worker {
         self.status.tested = true;
         value(self.status.clone())
     }
-    pub fn start(&mut self, input: StartInput) -> Result<Value, String> {
+    pub fn start(&mut self, mut input: StartInput) -> Result<Value, String> {
         self.idle()?;
+        if input.hardware_test && input.mode != "formal" {
+            return Err("硬件联调需要真实触发和 BDF 保存。".into());
+        }
+        if input.kind == "effect_evaluation"
+            && input.condition.as_deref() == Some("natural_recovery")
+        {
+            input.method = None;
+        }
         if input.user_id.trim().is_empty() || input.subject_id.trim().is_empty() {
             return Err("User and subject are required.".into());
         }
@@ -232,9 +240,7 @@ impl Worker {
                 "Connect the trigger interface and confirm external BDF recording first.".into(),
             );
         }
-        // "Connected" only means the port handle opened. Requiring a test
-        // pulse since the last connect turns a wrong or unwritable port into
-        // a blocked start instead of an interrupted formal run.
+        // A port can open and still reject writes. Require a test after every connection.
         if input.mode == "formal" && !self.status.tested {
             return Err("Trigger test has not passed since the last connection.".into());
         }
@@ -244,7 +250,8 @@ impl Worker {
                 .contains(&input.emotion.as_deref())
                 || ![Some("natural_recovery"), Some("regulation")]
                     .contains(&input.condition.as_deref())
-                || ![Some("music"), Some("video")].contains(&input.method.as_deref()))
+                || (input.condition.as_deref() == Some("regulation")
+                    && ![Some("music"), Some("video")].contains(&input.method.as_deref())))
         {
             return Err("Invalid effect evaluation parameters.".into());
         }

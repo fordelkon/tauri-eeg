@@ -382,6 +382,9 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
       )}
 
       <div className={styles.wizardPane} hidden={!participantStage && activeTab !== 'wizard'}>
+        {isResultStep && state.hardwareTest && (
+          <Alert severity="warning">空载联调记录 · 仅供设备核验，不用于被试分析。</Alert>
+        )}
         {isResultStep && flow.isResumedRun && !isResumeNoticeDismissed ? (
           <Alert severity="info" onClose={() => setIsResumeNoticeDismissed(true)}>
             已恢复上次完成的评价，可以查看结果或开始下一次实验。
@@ -439,6 +442,19 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
 
           {state.step > 0 ? (
             <div className={styles.stageFooterRow}>
+              {flow.handoffError && <Alert severity="error">{flow.handoffError}</Alert>}
+              {flow.continueSubject && (
+                <button
+                  type="button"
+                  className={styles.secondaryAction}
+                  disabled={isExporting}
+                  onClick={() => {
+                    if (flow.continueSubject?.()) navigate('/experiment-settings');
+                  }}
+                >
+                  同一被试下一条件
+                </button>
+              )}
               <button
                 type="button"
                 disabled={flow.isStartingRun || flow.isSavingScale}

@@ -42,6 +42,7 @@ async function main() {
           const fileName = 'sub-' + plan.subjectId.replace(/^sub-/, '') + '_ses-01_task-' + task + '_run-' + String(runIndex).padStart(2,'0') + '_eeg.bdf';
           return {runIndex, fileName, path: 'C:/smoke/account/' + fileName};
         }
+        if (command === 'inspect_reserved_bdf') return {state:window.probeState || 'pending'};
         if (command === 'trigger_list_ports') {
           if (firstPreparation && !window.allowManualRefresh)
             return new Promise(resolve => window.oldPorts.push(resolve));
@@ -213,6 +214,25 @@ async function main() {
     await page.getByRole('checkbox', {name:'我已在 ActiView 启动本次 BDF 保存'}).check();
     assert.deepEqual(await states(), Array(5).fill('已就绪'));
     await step('选择实验');
+    await page.getByLabel('数据用途',{exact:true}).selectOption('test');
+    await page.locator('summary').filter({hasText:'研究者配置'}).click();
+    await page.getByRole('radio',{name:/悲伤/}).check();
+    await step('保存脑电');
+    assert.equal(await page.getByLabel('正式 BDF 路径',{exact:true}).count(),0);
+    await page.evaluate(()=> {window.probeState='missing';});
+    await page.getByRole('button',{name:'准备并复制正式 BDF 路径'}).click();
+    const lastPlan = await page.evaluate(()=>window.__BIOSEMI_CALLS__.filter(c=>c.command==='reserve_bdf_destination').at(-1).args.input);
+    assert.equal(lastPlan.emotion,'depression');
+    assert.equal(lastPlan.hardwareTest,true);
+    await page.getByText(/在预留位置找不到 BDF/).waitFor();
+    assert.equal(await page.getByRole('checkbox',{name:'我已在 ActiView 启动本次 BDF 保存'}).isDisabled(),true);
+    await page.getByRole('checkbox',{name:'在另一台电脑保存 BDF'}).check();
+    await page.getByText(/请在采集电脑人工核对/).waitFor();
+    await page.evaluate(()=> {window.probeState='pending';});
+    await step('选择实验');
+    await page.getByLabel('数据用途',{exact:true}).selectOption('study');
+    await page.locator('summary').filter({hasText:'研究者配置'}).click();
+    await page.getByRole('radio',{name:'焦虑'}).check();
     await page.getByLabel('被试 ID',{exact:true}).fill('smoke-subject-2');
     assert.deepEqual(await states(), ['已就绪', '已就绪', '已就绪', '待处理', '待处理']);
     await step('保存脑电');
@@ -222,7 +242,8 @@ async function main() {
     await page.getByLabel('被试 ID',{exact:true}).fill('smoke-subject');
     await step('保存脑电');
     await page.getByRole('button',{name:'准备并复制正式 BDF 路径'}).click();
-    assert.equal(await reservedCount(),2);
+    assert.equal(await reservedCount(),3);
+    assert.equal(await page.getByRole('checkbox',{name:'在另一台电脑保存 BDF'}).isChecked(),false);
     await page.getByRole('checkbox', { name: '我已在 ActiView 启动本次 BDF 保存' }).check();
     await step('核对并进入');
     assert.equal(await review.getByRole('button', { name: '进入效果评价', exact: true }).isEnabled(), true);

@@ -4,7 +4,7 @@
 
 研究者登录后填写匿名被试编号。在实验设置中准备并复制正式 BDF 路径，把完整路径粘贴到 ActiView 的 **Start File**。ActiView 保存 BDF，应用记录运行、事件与量表。[操作步骤](biosemi-operation.md)
 
-应用在桌面 `EEG数据集` 的账号目录内按被试、访视、任务原子预留下一个 run 编号，保存完整路径。预留本身不会开始实验或写入 BDF；实验启动时才创建 run，并记下预期路径。以同一访视的第二次自然恢复为例，文件名为 `sub-01_ses-01_task-effectbaseline_run-02_eeg.bdf`。旧命名器默认 session 为 01，缺少 run 序号和 EEG 后缀。文件名符合 EEG BIDS 的命名方式；完整数据集还需要元数据。[路径预留实现](../src-tauri/src/bdf_destination.rs) · [BIDS EEG](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/electroencephalography.html) · [run 定义](https://bids-specification.readthedocs.io/en/stable/appendices/entities.html#run)
+应用在桌面 `EEG数据集` 的账号目录内按被试、访视、任务原子预留下一个 run 编号，保存完整路径。预留本身不会开始实验或写入 BDF；实验启动时才创建 run，并记下预期路径。效果评价按情绪和用途分别编号。焦虑诱发后第二次自然恢复的文件名示例为 `sub-01_ses-01_task-effectbaseline_acq-anxiety_run-02_eeg.bdf`。使用 `sub-001` 登录并填写 `sub-01` 时，会保留两个目录层级。编号不会自动合并。旧版不含 acq 的记录仍使用原目录，详见[数据使用指南](eeg-data-guide.md)。旧命名器默认 session 为 01，缺少 run 序号和 EEG 后缀。文件名借用 BIDS 实体，项目目录包含额外层级，完整数据集需另行整理并验证。[路径预留实现](../src-tauri/src/bdf_destination.rs) · [BIDS EEG](https://bids-specification.readthedocs.io/en/stable/modality-specific-files/electroencephalography.html) · [run 定义](https://bids-specification.readthedocs.io/en/stable/appendices/entities.html#run)
 
 正式运行结束且 ActiView 正常停止保存后，在结果页或[运行记录](../src/experiment/ExperimentRunHistory.tsx)核验预期文件；改名、移动或分段时手动选中本次全部文件。后端核对运行所属账号、已有预留或关联冲突，以及每个文件的 BDF 头、数据记录数和实际长度。只保存路径引用；文件移动后须重新定位。默认不复制大文件，不改写原始 BDF。跨电脑时，先让应用能读取共享目录或传回的文件。[文件关联](../src-tauri/src/experiment/records.rs) · [文件核验](../src-tauri/src/experiment/bdf_verify.rs)
 

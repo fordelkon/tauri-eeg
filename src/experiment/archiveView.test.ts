@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ExperimentRun } from './api';
-import { archivedSeries, canAssociateBdf, filterArchive, isRunning } from './archiveView';
+import {
+  archiveCondition,
+  archivedSeries,
+  canAssociateBdf,
+  filterArchive,
+  isRunning,
+} from './archiveView';
 
 const run: ExperimentRun = {
   runId: 'd132471c-1',
@@ -23,6 +29,21 @@ const run: ExperimentRun = {
 };
 
 describe('experiment archive', () => {
+  it('shows the real condition for legacy baselines and finds labeled hardware tests', () => {
+    const baseline = {
+      ...run,
+      kind: 'effect_evaluation',
+      emotion: 'depression',
+      condition: 'natural_recovery',
+      method: 'music',
+    };
+    const music = { ...baseline, condition: 'regulation', hardwareTest: true };
+    expect(archiveCondition(baseline)).toBe('悲伤（抑郁类素材） · 基线条件（自然恢复）');
+    expect(filterArchive([baseline, music], '抑郁')).toEqual([baseline, music]);
+    expect(filterArchive([baseline, music], '音乐')).toEqual([music]);
+    expect(filterArchive([baseline, music], '空载联调')).toEqual([music]);
+    expect(archiveCondition(run)).toBe('');
+  });
   it('finds all matching series rounds separately from legacy entries', () => {
     const items = [1, 2].map((round) => ({
       ...run,

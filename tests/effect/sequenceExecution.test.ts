@@ -57,6 +57,8 @@ function setup(method: 'music' | 'video' = 'video', formal = true, sequence = pl
       userId: 'account',
       subjectId: '01',
       kind: 'effect_evaluation',
+      emotion: input.emotion,
+      durationMinutes: input.durationMinutes,
       condition: 'regulation',
       method,
       seriesId: 'plan-0123',

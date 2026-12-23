@@ -183,27 +183,29 @@ pub fn list_scale_records(
         .collect()
 }
 
-/// Load only completed formal evaluations.
-pub fn completed_effect_records(conn: &Connection) -> Result<Vec<ScaleRecord>, String> {
+/// Keep hardware checks out of history and batch reduction, including when
+/// the most recent entry for a real participant is a test. Legacy rows lack the flag.
+pub fn completed_effect_records(conn: &Connection) -> Result<Vec<LinkedMeasurement>, String> {
     let mut stmt = conn.prepare(
         "SELECT s.id, s.user_id, s.subject_id, s.scale_id, s.phase, s.dimension_scores, s.raw_answers,
                 s.created_at, s.emotion, s.condition, s.duration_minutes, s.regulation_skipped,
-                s.measured_dimensions, r.run_id
+                s.measured_dimensions, r.run_id, json_extract(r.data,'$.method')
          FROM scale_records s JOIN experiment_scales l ON l.record_id=s.id AND l.measurement_time=s.phase
          JOIN experiment_runs r ON r.run_id=l.run_id
          WHERE s.scale_id IN (?1,?2,?3) AND r.status='completed' AND json_extract(r.data,'$.mode')='formal'
+           AND COALESCE(json_extract(r.data,'$.hardwareTest'),0)=0
            AND json_extract(r.data,'$.kind')='effect_evaluation'"
     ).map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map(EFFECT_SCALES, |r| {
-            Ok((map_record_row(r)?, r.get::<_, String>(13)?))
+            Ok((map_record_row(r)?, r.get::<_, String>(13)?, r.get(14)?))
         })
         .map_err(|e| e.to_string())?;
     rows.map(|row| {
-        let (raw, run_id) = row.map_err(|e| e.to_string())?;
+        let (raw, run_id, method) = row.map_err(|e| e.to_string())?;
         let mut record = parse_record_row(raw)?;
         record.experiment_run_id = Some(run_id);
-        Ok(record)
+        Ok(LinkedMeasurement::new(record, method, false))
     })
     .collect()
 }

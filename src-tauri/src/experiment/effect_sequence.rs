@@ -219,6 +219,9 @@ impl Sequence {
             _ => return Err("无法识别诱发类别。".into()),
         };
         let (start, end) = match input.method.as_deref() {
+            None if input.condition.as_deref() == Some("natural_recovery") => {
+                ("natural_recovery_start", "natural_recovery_end")
+            }
             Some("video") => ("video_regulation_start", "video_regulation_end"),
             Some("music") => ("music_regulation_start", "music_regulation_end"),
             _ => return Err("无法识别调控方式。".into()),

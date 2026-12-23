@@ -4,17 +4,13 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { useAuth } from '../auth/AuthContext';
 import { BdfAttachment } from './BdfAttachment';
 import { listRuns, type ExperimentRun } from './api';
-import { archivedSeries, canAssociateBdf, filterArchive } from './archiveView';
+import { archiveCondition, archivedSeries, canAssociateBdf, filterArchive } from './archiveView';
 import { clearArchiveJob, useArchiveBusy } from './archiveJobs';
 import SeriesReportButton from './SeriesReportButton';
 import RunLogActions from './RunLogActions';
 import { isTauriAvailable } from '../ui/tauriEnvironment';
 import { describeFriendlyError } from '../ui/friendlyError';
-import { formatRunTimestamp, labelForEmotion } from '../pages/home/effectHistoryView';
-import {
-  EFFECT_METHOD_OPTIONS,
-  labelForCondition,
-} from '../pages/home/effectEvaluationFlow/constants';
+import { formatRunTimestamp } from '../pages/home/effectHistoryView';
 import styles from './ExperimentArchive.module.css';
 
 const statusLabels: Record<string, string> = {
@@ -92,8 +88,8 @@ function RunList({ userId }: { userId: string }) {
           <input
             type="search"
             className={styles.search}
-            aria-label="按被试 ID 或记录编号查找"
-            placeholder="被试、记录或计划编号"
+            aria-label="按被试、记录、计划编号、情绪或条件查找"
+            placeholder="被试、情绪、条件或编号"
             value={query}
             disabled={busy}
             onChange={(event) => {
@@ -186,6 +182,7 @@ type RecordProps = {
 function RunRecord({ run, ...props }: RecordProps) {
   const [opened, setOpened] = useState(false);
   const series = archivedSeries(run);
+  const condition = archiveCondition(run);
   return (
     <details
       className={styles.record}
@@ -196,8 +193,11 @@ function RunRecord({ run, ...props }: RecordProps) {
       <summary>
         <span className={styles.identity}>
           <strong>{run.subjectId || '未登记被试'}</strong>
+          {run.hardwareTest && <span className={styles.testLabel}>空载联调</span>}
+          {condition && <span className={styles.condition}>{condition}</span>}
           <span className={styles.meta}>
-            {flowLabels[run.kind] ?? run.kind} · {run.mode === 'formal' ? '正式' : '排练'}
+            {flowLabels[run.kind] ?? run.kind}
+            {!run.hardwareTest && (run.mode === 'formal' ? ' · 正式' : ' · 排练')}
             {series &&
               ` · 计划 ${series.seriesId.slice(0, 8)} · 第 ${series.round}/${series.rounds} 轮`}
             {canAssociateBdf(run) && (run.bdfFiles.length ? ' · BDF 已关联' : ' · BDF 待关联')}
@@ -224,18 +224,7 @@ function RunDetail({ run, userId, disabled, onBusyChange, onSaved, onDeleted }: 
         {(run.emotion || run.condition) && (
           <>
             <dt>实验条件</dt>
-            <dd>
-              {[
-                run.emotion && labelForEmotion(run.emotion),
-                run.condition && labelForCondition(run.condition),
-                run.condition === 'regulation' &&
-                  run.method &&
-                  (EFFECT_METHOD_OPTIONS.find((option) => option.value === run.method)?.label ??
-                    run.method),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </dd>
+            <dd>{archiveCondition(run)}</dd>
           </>
         )}
       </dl>

@@ -341,6 +341,7 @@ fn worker_to_sqlite_to_bdf_export_preserves_all_trial_boundaries() {
     let run: Run = service
         .call(Box::new(|w| {
             w.start_formal_for_test(StartInput {
+                hardware_test: false,
                 user_id: "operator".into(),
                 subject_id: "test".into(),
                 kind: "personal_calibration".into(),

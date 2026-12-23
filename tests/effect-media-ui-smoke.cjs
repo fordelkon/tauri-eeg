@@ -279,7 +279,8 @@ async function enterCondition(page, method, scenario) {
   const timed = scenario === 'music-default';
   const generating = timed || ['music-empty', 'music-failed', 'music-agent'].includes(scenario);
   if (method === 'music') {
-    await button(page, '生成 WAV').waitFor();
+    const preselected = scenario === 'switch-to-music';
+    await button(page, preselected ? '开始播放并计时' : '生成 WAV').waitFor();
     assert.equal(await page.evaluate(() => window.nativeFullscreen), false);
     assert.equal(await button(page, '进入全屏准备').count(), 0);
     assert.equal(await page.locator('video').count(), 0);
@@ -287,7 +288,7 @@ async function enterCondition(page, method, scenario) {
     if (generating) {
       await generateTrack(page, scenario);
     } else {
-      await button(page, '使用已有曲目').click();
+      if (!preselected) await button(page, '使用已有曲目').click();
       const track = button(page, '曲目 1');
       await track.click();
       await play.waitFor();
@@ -363,6 +364,12 @@ async function prepareMusicPlan(page, revising) {
   const materials = await page.getByLabel('准备素材', { exact: true }).innerText();
   assert.match(materials, /诱发视频/);
   assert.doesNotMatch(materials, /视频调控/);
+  if (revising) {
+    await button(page, '提前选曲').click();
+    await page.getByLabel('提前选曲',{exact:true}).selectOption('secret-track');
+    await page.getByText(/音频已就绪/).waitFor();
+    assert.equal(await page.locator('audio').evaluate(a => a.paused),true);
+  }
   await step(/核对并进入/);
   const review = page.getByLabel('核对并进入', { exact: true });
   assert.match(await review.innerText(), /音乐调控/);
@@ -422,7 +429,7 @@ async function checkScenario(browser, scenario) {
   const calls = await page.evaluate(() => window.calls);
   const count = (name) => calls.filter(({ cmd }) => cmd === name).length;
   if (!revising && !timed) assert.equal(count('load_paradigm_video_library'), 1);
-  assert.equal(count('list_music_history'), method === 'music' ? 1 : 0);
+  assert.equal(count('list_music_history'), revising ? 2 : method === 'music' ? 1 : 0);
   if (method === 'music') {
     assert.deepEqual(calls.find(({ cmd }) => cmd === 'list_music_history').args, {
       userId: 'qa',

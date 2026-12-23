@@ -5,6 +5,7 @@
   color: var(--ink);
 }
 .listHeader,
+.attachmentHeading,
 .actions,
 .fileActions {
   display: flex;
@@ -55,6 +56,7 @@
   align-items: center;
   gap: 8px;
   min-height: 60px;
+  font-variant-numeric: tabular-nums;
   padding: 10px;
   list-style: none;
   cursor: pointer;
@@ -115,6 +117,7 @@
 .detail {
   padding: 14px 10px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 .facts {
@@ -159,15 +162,20 @@
   font-size: var(--text-xs);
 }
 .attachment {
+  container: attachment / inline-size;
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: clamp(12px, 1.5vw, 18px);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-control);
   color: var(--ink);
 }
 .resultArchive {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
@@ -198,6 +206,8 @@
   overflow-wrap: anywhere;
 }
 .filePath summary {
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   cursor: pointer;
   color: var(--ink);
@@ -205,11 +215,14 @@
 }
 .filePath code {
   display: block;
-  padding: 4px 0;
+  padding: 8px 10px;
+  background: var(--surface);
+  border-radius: var(--radius-control-sm);
+  user-select: all;
   color: #625e58;
 }
 .fileActions {
-  margin-top: 4px;
+  margin-top: 0;
 }
 .history .tool,
 .resultArchive .tool,
@@ -220,6 +233,8 @@
   align-items: center;
   justify-content: center;
   min-height: var(--button-height-sm);
+  white-space: normal;
+  max-width: 100%;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   padding: 4px 10px;
@@ -339,4 +354,68 @@
   .detail {
     padding-inline: 6px;
   }
+}
+
+.condition {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.testLabel {
+  color: var(--warning-ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: var(--radius-control-sm);
+  background: #fff2d9;
+}
+.attachmentHeading h3 {
+  font-size: var(--text-lg);
+}
+.attachmentHeading .meta {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.receipt {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+@container attachment (max-width: 495px) {
+  .receipt {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fileActions > button {
+    flex: 1 1 auto;
+  }
+}
+.receipt :is(.notice, .warning) {
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--success-tint);
+}
+.receipt .warning {
+  background: #fff2d9;
+}
+.receipt strong {
+  font-weight: 600;
+}
+.receipt span {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink-cool);
+  font-size: var(--text-xs);
+}
+.receipt .folder {
+  grid-column: 1 / -1;
+  font-size: var(--text-xs);
+}
+.folder code {
+  font-size: inherit;
+  user-select: all;
+}
+.attachment .fileActions .primary {
+  min-height: var(--button-height);
+  padding-inline: var(--button-padding-inline);
+  font-weight: 600;
 }

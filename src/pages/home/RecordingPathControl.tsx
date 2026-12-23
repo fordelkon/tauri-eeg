@@ -5,17 +5,23 @@ type Props = { test?: boolean; path: string; disabled: boolean; onCopy: () => vo
 export default function RecordingPathControl({ test = false, path, disabled, onCopy }: Props) {
   const label = test ? '短测试 BDF 路径' : '正式 BDF 路径';
   return (
-    <div>
+    <div className={styles.pathControl}>
       {path && (
         <label>
           {label}
-          <input value={path} readOnly onFocus={(event) => event.currentTarget.select()} />
+          <input
+            value={path}
+            title={path}
+            readOnly
+            onFocus={(event) => event.currentTarget.select()}
+          />
         </label>
       )}
       <button type="button" disabled={disabled} className={styles.ghostButton} onClick={onCopy}>
         {path ? '复制' : '准备并复制'}
         {label}
       </button>
+      {path && <code className={styles.fileName}>{path.split(/[\\/]/).pop()}</code>}
       <p className={styles.muted}>
         {test
           ? '先用短测试文件核对 254。正式实验请使用「保存脑电」页的正式文件路径。'

@@ -49,6 +49,7 @@ export class ParadigmRunLifecycle {
         mode: dryRun ? 'rehearsal' : 'formal',
         externalRecordingConfirmed: preferences.externalRecordingConfirmed,
         expectedRecordingName: preferences.expectedRecordingName,
+        remoteRecording: preferences.remoteRecording,
         materials: { sessionRunId: request.sessionRunId, queue: request.queue },
       });
       runId = started.runId;

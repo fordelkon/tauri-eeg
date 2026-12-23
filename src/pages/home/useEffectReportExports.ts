@@ -60,7 +60,7 @@ export function useEffectReportExports(options: {
 
     try {
       const path = await save({
-        title: '批量汇总导出（所有被试最近一次评价）',
+        title: '批量汇总导出（各被试每种情绪和干预条件的最近一次评价）',
         defaultPath: suggestReportFileName({ kind: 'batch' }),
         filters: [{ name: 'CSV', extensions: ['csv'] }],
       });

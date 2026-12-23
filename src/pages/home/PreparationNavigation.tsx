@@ -1,6 +1,6 @@
 import type { PreparationReadiness } from '../../experiment/preparation';
 import { steps } from './experimentPreparationSteps';
-import guide from './ExperimentPreparation.module.css';
+import guide from './PreparationNavigation.module.css';
 
 type Props = {
   step: number;
@@ -24,6 +24,7 @@ export default function PreparationNavigation({ step, busy, readiness, goToStep 
             className={`${guide.stepButton} ${index === step ? guide.currentStep : ''}`}
             aria-label={`${number} ${item.title}`}
             aria-describedby={`preparation-${item.id}-state`}
+            data-readiness={state}
             aria-current={index === step ? 'step' : undefined}
             disabled={busy}
             onClick={() => goToStep(index)}

@@ -7,6 +7,7 @@ mod bdf_tests;
 mod bdf_verify;
 mod effect_sequence;
 mod mne;
+mod ports;
 pub(crate) mod records;
 #[cfg(test)]
 mod records_tests;
@@ -19,6 +20,7 @@ mod validation;
 mod worker;
 use serde_json::{json, Value};
 use tauri::State;
+pub(crate) use types::StartInput;
 use types::*;
 
 /// A unit of serialized worker work: takes the worker state and produces a
@@ -45,52 +47,27 @@ async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
         .await
         .map_err(|e| e.to_string())?
 }
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Port {
-    port_name: String,
-    description: String,
-    kind: String,
-}
+pub use ports::Port;
+
 #[tauri::command]
 pub async fn trigger_list_ports() -> Result<Vec<Port>, String> {
-    // Probing serial devices blocks; keep it off the async runtime threads.
-    let ports = tauri::async_runtime::spawn_blocking(serialport::available_ports)
+    tauri::async_runtime::spawn_blocking(ports::list)
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-
-    Ok(ports
-        .into_iter()
-        .map(|p| {
-            // kind lets the UI keep Bluetooth virtual ports (paired earphones,
-            // phones…) out of the default trigger selection: they open
-            // successfully but every write returns zero bytes, which reads as
-            // a dead trigger box mid-experiment.
-            let (kind, description) = match p.port_type {
-                serialport::SerialPortType::UsbPort(info) => (
-                    "usb",
-                    info.product
-                        .unwrap_or_else(|| "USB serial interface".into()),
-                ),
-                serialport::SerialPortType::BluetoothPort => ("bluetooth", "蓝牙虚拟串口".into()),
-                serialport::SerialPortType::PciPort => ("pci", "PCI 串口".into()),
-                serialport::SerialPortType::Unknown => ("unknown", "串口设备".into()),
-            };
-            Port {
-                description,
-                kind: kind.into(),
-                port_name: p.port_name,
-            }
-        })
-        .collect())
 }
 #[tauri::command]
 pub async fn trigger_connect(
     service: State<'_, Service>,
     port_name: String,
 ) -> Result<Status, String> {
-    call(service, Box::new(move |w| w.connect(port_name))).await
+    call(
+        service,
+        Box::new(move |w| {
+            ports::ensure_allowed(&port_name)?;
+            w.connect(port_name)
+        }),
+    )
+    .await
 }
 #[tauri::command]
 pub async fn trigger_disconnect(service: State<'_, Service>) -> Result<Status, String> {
@@ -107,8 +84,29 @@ pub async fn trigger_test(service: State<'_, Service>) -> Result<Status, String>
 #[tauri::command]
 pub async fn experiment_start(
     service: State<'_, Service>,
+    state: State<'_, crate::db::AppDb>,
     input: StartInput,
+    remote_recording: Option<bool>,
 ) -> Result<Run, String> {
+    if input.mode == "formal" && input.external_recording_confirmed {
+        let db = state.inner().clone();
+        let plan = input.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let desktop = dirs::desktop_dir().ok_or("无法定位桌面。")?;
+            let task = crate::bdf_destination::ReservationInput::from(&plan).reservation_key()?;
+            crate::bdf_probe::require_recording(
+                &db,
+                &desktop,
+                &plan.user_id,
+                &plan.subject_id,
+                plan.expected_recording_name.as_deref().unwrap_or_default(),
+                &task,
+                remote_recording.unwrap_or(false),
+            )
+        })
+        .await
+        .map_err(|_| "开始前未能检查 BDF，请返回实验设置核对。")??;
+    }
     call(service, Box::new(move |w| w.start(input))).await
 }
 #[tauri::command]

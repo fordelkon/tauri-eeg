@@ -8,6 +8,7 @@ import guide from './ExperimentPreparation.module.css';
 import styles from './ExperimentSettings.module.css';
 
 type Props = {
+  account: string;
   destination: ExperimentDestination;
   onDestination: (d: ExperimentDestination) => void;
   paradigmKind: ParadigmSessionKind;
@@ -19,6 +20,7 @@ type Props = {
   onMode: (mode: ExperimentMode) => void;
 };
 export default function PreparationPlan({
+  account,
   destination,
   onDestination,
   paradigmKind,
@@ -29,9 +31,13 @@ export default function PreparationPlan({
   mode,
   onMode,
 }: Props) {
+  const subject = effectDraft.subjectId.trim();
+  const numericId = (id: string) =>
+    /^sub-\d+$/.test(id) ? id.slice(4).replace(/^0+(?=\d)/, '') : null;
+  const similar =
+    subject !== account && numericId(account) !== null && numericId(subject) === numericId(account);
   return (
     <>
-      <p className={guide.introduction}>这次要运行哪个流程？选择后，最后一步会进入对应页面。</p>
       <div className={guide.choices} role="group" aria-label="实验流程">
         <button
           type="button"
@@ -54,17 +60,51 @@ export default function PreparationPlan({
           <span>个人校准或独立诱发：静息 → 提示 → 视频 → SAM</span>
         </button>
       </div>
-      <label className={guide.modeField}>
-        被试 ID
-        <input
-          aria-label="被试 ID"
-          autoComplete="off"
-          placeholder="例如 sub-001"
-          value={effectDraft.subjectId}
-          disabled={locked}
-          onChange={(event) => updateEffectDraft({ subjectId: event.currentTarget.value })}
-        />
-      </label>
+      <div className={guide.planIdentity}>
+        <label className={guide.modeField}>
+          被试 ID
+          <input
+            aria-label="被试 ID"
+            autoComplete="off"
+            placeholder="例如 sub-001"
+            value={effectDraft.subjectId}
+            disabled={locked}
+            onChange={(event) => updateEffectDraft({ subjectId: event.currentTarget.value })}
+          />
+        </label>
+        {destination === 'effect' && mode === 'formal' && (
+          <label className={guide.modeField}>
+            数据用途
+            <select
+              aria-label="数据用途"
+              disabled={locked}
+              value={effectDraft.hardwareTest ? 'test' : 'study'}
+              onChange={(e) =>
+                updateEffectDraft({ hardwareTest: e.currentTarget.value === 'test' })
+              }
+            >
+              <option value="study">正式采集</option>
+              <option value="test">空载联调 · 排除统计</option>
+            </select>
+          </label>
+        )}
+        {subject && account && subject !== account && (
+          <p className={similar ? styles.environmentNotice : styles.muted} role="status">
+            登录账号 {account} · 被试 {subject}。
+            {similar ? '前导零不同，会分别保存。请核对编号。' : '数据按账号和被试分层保存。'}
+            {similar && (
+              <button
+                type="button"
+                className={styles.ghostButton}
+                disabled={locked}
+                onClick={() => updateEffectDraft({ subjectId: account })}
+              >
+                使用账号编号 {account}
+              </button>
+            )}
+          </p>
+        )}
+      </div>
       {destination === 'paradigm' && (
         <label className={guide.modeField}>
           范式类型
@@ -107,9 +147,11 @@ export default function PreparationPlan({
         </label>
       )}
       <p className={styles.muted}>
-        {!__EXPERIMENT_DEV__ || mode === 'formal'
-          ? '将实际发送事件到 BioSemi，开始前需要连接触发盒并确认 BDF 保存。'
-          : '用于熟悉操作。保存实验日志和量表，不发送流程 Trigger。'}
+        {effectDraft.hardwareTest
+          ? '空载联调会发送真实触发。保留 BDF、评分和单次报告，从历史统计和批量评分中排除。'
+          : !__EXPERIMENT_DEV__ || mode === 'formal'
+            ? '将实际发送事件到 BioSemi，开始前需要连接触发盒并确认 BDF 保存。'
+            : '用于熟悉操作。保存实验日志和量表，不发送流程 Trigger。'}
       </p>
     </>
   );

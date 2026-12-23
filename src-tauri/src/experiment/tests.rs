@@ -10,6 +10,7 @@ fn setup() -> (Arc<Mutex<Connection>>, Service) {
 }
 fn input(mode: &str) -> StartInput {
     StartInput {
+        hardware_test: false,
         user_id: "operator".into(),
         subject_id: "subject".into(),
         kind: "held_out_generation".into(),
@@ -36,6 +37,29 @@ fn event(run: &Run, id: &str) -> EventInput {
         details: None,
     }
 }
+#[test]
+fn hardware_test_is_formal_and_baseline_ignores_hidden_method() {
+    let (db, service) = setup();
+    let mut request = input("rehearsal");
+    request.kind = "effect_evaluation".into();
+    request.condition = Some("natural_recovery".into());
+    request.hardware_test = true;
+    let invalid = request.clone();
+    assert!(service
+        .call::<Run>(Box::new(move |w| w.start(invalid)))
+        .is_err());
+    let run: Run = service
+        .call(Box::new(move |w| w.start_formal_for_test(request)))
+        .unwrap();
+    let data = serde_json::to_value(&run).unwrap();
+    assert_eq!(data["hardwareTest"], true);
+    assert!(data["method"].is_null());
+    let stored = super::records::list(&db.lock().unwrap(), None).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert!(stored[0].input.hardware_test);
+    assert_eq!(stored[0].input.method, None);
+}
+
 #[test]
 fn formal_requires_confirmation_and_connection() {
     let (_, service) = setup();

@@ -96,6 +96,7 @@ export type EffectHistoryEntryView = {
   scaleId: string;
   emotion: string | null;
   condition: string | null;
+  method: 'music' | 'video' | null;
   durationMinutes: number | null;
   regulationSkipped: boolean;
 };

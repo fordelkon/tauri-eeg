@@ -2,6 +2,7 @@ import { canUseRehearsalTools } from '../../experiment/buildMode';
 import type { EffectExecutionDependencies } from './effectExecutionDependencies';
 export type { EffectExecutionDependencies } from './effectExecutionDependencies';
 import { requirePreparedRecording } from '../../experiment/recordingPath';
+import { effectRecordingPlan } from './effectRecording';
 import type { PhaseAnswers } from '../../mentalScale/instruments/phaseRatings';
 import type { ScalePhase } from '../../mentalScale/scaleRecordsApi';
 import { describeFriendlyError } from '../../ui/friendlyError';
@@ -203,29 +204,28 @@ export class EffectEvaluationExecution {
         const preferences = this.dependencies.preferences();
         const sequence = current.sequence;
         if (
-          sequence &&
-          (sequence.userId !== this.dependencies.userId() || current.runMode !== preferences.mode)
+          (current.preparedBy && current.preparedBy !== this.dependencies.userId()) ||
+          (current.hardwareTest && preferences.mode !== 'formal') ||
+          (sequence &&
+            (sequence.userId !== this.dependencies.userId() ||
+              current.runMode !== preferences.mode))
         )
           throw new Error('当前账号或模式已变更，请返回实验设置重新核对。');
         if (preferences.mode === 'formal')
-          requirePreparedRecording(preferences, {
-            userId: this.dependencies.userId() ?? '',
-            subjectId: current.subjectId,
-            kind: 'effect_evaluation',
-            condition: current.condition,
-            method: current.method,
-            seriesId: sequence?.seriesId,
-            round: sequence?.round,
-          });
+          requirePreparedRecording(
+            preferences,
+            effectRecordingPlan(this.dependencies.userId() ?? '', current),
+          );
         const run = await this.dependencies.createRun({
           ...preferences,
           subjectId: current.subjectId.trim(),
           userId: this.dependencies.userId(),
           flowKind: 'effect_evaluation',
+          hardwareTest: current.hardwareTest,
 
           emotion: current.emotion,
           condition: current.condition,
-          method: current.method,
+          method: current.condition === 'regulation' ? current.method : undefined,
           durationMinutes: current.durationMinutes,
           materials: sequence
             ? sequenceRunMaterials(sequence)

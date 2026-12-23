@@ -1,3 +1,4 @@
+import settings from './ExperimentSettings.module.css';
 import { useId, useState } from 'react';
 import {
   EFFECT_CONDITION_OPTIONS,
@@ -149,6 +150,16 @@ export function EffectResearchControls({ state, onChange, disabled }: Props) {
               ))}
             </select>
           </label>
+          {!options && state.durationMinutes >= 1 && (
+            <label className={settings.check}>
+              <input
+                type="checkbox"
+                checked={!!state.durationChosen}
+                onChange={(e) => onChange({ durationChosen: e.currentTarget.checked })}
+              />{' '}
+              切换条件时沿用当前时长
+            </label>
+          )}
           <OptionGroup
             label="目标情绪"
             options={EFFECT_EMOTION_OPTIONS}

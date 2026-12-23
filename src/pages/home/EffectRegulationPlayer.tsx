@@ -12,6 +12,7 @@ import { MusicGenerator } from './MusicGenerator';
 import {
   formatMusicDurationLabel,
   formatMusicHistoryTime,
+  musicPlaybackHint,
   trimMusicHistoryForPlayer,
 } from './effectRegulationPlayerModel';
 import styles from './EffectEvaluation.module.css';
@@ -40,8 +41,10 @@ export default function EffectRegulationPlayer({
   const { enterFullscreen } = useParticipantFullscreen();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const onsetRef = useRef(false);
-  const [active, setActive] = useState<GeneratedMusicHistoryItem | null>(null);
-  const [history, setHistory] = useState(false);
+  const [active, setActive] = useState<GeneratedMusicHistoryItem | null>(
+    () => tracks.find((t) => t.id === state.musicId) ?? null,
+  );
+  const [history, setHistory] = useState(Boolean(state.musicId));
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<GeneratedMusicHistoryItem[]>([]);
   const choices = trimMusicHistoryForPlayer([
@@ -174,6 +177,7 @@ export default function EffectRegulationPlayer({
       {!requested && active ? (
         <>
           <p className={styles.panelHint}>
+            {musicPlaybackHint(active.durationSeconds, state.durationMinutes)}
             播放时请睁眼注视中央十字，安静聆听。到时自动进入评分。按 Esc 可中止实验。
             {canUseRehearsalTools(state.runMode) && ` 排练可按 ${TEST_SKIP_LABEL} 跳过。`}
           </p>

@@ -25,6 +25,7 @@ function entry(overrides: Partial<EffectHistoryEntryView> = {}): EffectHistoryEn
     preInductionRecordId: 'rec-initial',
     emotion: 'anxiety',
     condition: 'regulation',
+    method: 'music',
     durationMinutes: 5,
     regulationSkipped: false,
     emotionChanges: [],
@@ -131,5 +132,9 @@ describe('history display helpers', () => {
   it('labels the acquisition conditions', () => {
     expect(labelForHistoryCondition('natural_recovery')).toBe('基线条件（自然恢复）');
     expect(labelForHistoryCondition('regulation')).toBe('调控条件');
+    expect(labelForHistoryCondition('regulation', 'music')).toBe('音乐调控');
+    expect(labelForHistoryCondition('regulation', 'video')).toBe('视频调控');
+    expect(labelForHistoryCondition('regulation', null)).toBe('调控条件');
+    expect(labelForHistoryCondition('natural_recovery', 'music')).toBe('基线条件（自然恢复）');
   });
 });

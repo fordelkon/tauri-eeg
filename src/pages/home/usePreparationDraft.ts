@@ -41,7 +41,14 @@ export function usePreparationDraft(
   ): boolean {
     if (!savePreferences({ mode, expectedRecordingName: '', externalRecordingConfirmed: false }))
       return false;
-    const next = { ...effectDraft, ...patch, sequence: undefined };
+    const next = { ...effectDraft, ...patch, preparedBy: user?.id, sequence: undefined };
+    if (
+      next.options ||
+      next.method !== 'music' ||
+      next.condition !== 'regulation' ||
+      next.subjectId !== effectDraft.subjectId
+    )
+      next.musicId = undefined;
     const revised = effectDraft.sequence
       ? updatePendingSequence(effectDraft.sequence.seriesId, 'discard')
       : reviseSingleHandoff(next);

@@ -59,6 +59,28 @@ pub struct ScaleRecord {
     pub measured_dimensions: Option<Vec<String>>,
 }
 
+/// The method and test flag belong to the linked run, not to a rating supplied
+/// by the client. Old natural-recovery runs could carry a stale music method.
+pub struct LinkedMeasurement {
+    pub record: ScaleRecord,
+    pub method: Option<String>,
+    pub hardware_test: bool,
+}
+
+impl LinkedMeasurement {
+    pub fn new(record: ScaleRecord, method: Option<String>, hardware_test: bool) -> Self {
+        let method = method.filter(|value| {
+            record.condition.as_deref() == Some(CONDITION_REGULATION)
+                && matches!(value.as_str(), "music" | "video")
+        });
+        Self {
+            record,
+            method,
+            hardware_test,
+        }
+    }
+}
+
 /// Lazily parsed `raw_answers` payload of a scale record.
 ///
 /// Row loading keeps the stored JSON text verbatim so the history and export

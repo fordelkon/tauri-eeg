@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { preferredTriggerPort } from '../../experiment/triggerPorts';
 import { useNavigate } from 'react-router-dom';
 import { getTriggerStatus, listTriggerPorts, type TriggerPort } from '../../experiment/api';
-import { readExperimentPreferences, writeExperimentPreferences } from '../../experiment/settings';
+import { readExperimentPreferences } from '../../experiment/settings';
 import { getPreparationReadiness, type ExperimentDestination } from '../../experiment/preparation';
 import { loadParadigmVideoLibrary } from '../../paradigm/paradigmApi';
 import { readStoredLibraryRootPath } from '../../paradigm/paradigmStorage';
 import { writeStoredSubjectId } from '../../storage/currentSubject';
 import { useAuth } from '../../auth/AuthContext';
-import {
-  recordingPlanKey,
-  reserveRecordingPath,
-  triggerCheckPath,
-} from '../../experiment/recordingPath';
+import { recordingPlanKey, type RecordingPlan } from '../../experiment/recordingPath';
+import { effectRecordingPlan, copyRecordingDestination } from './effectRecording';
 import type { ParadigmSessionKind, ParadigmVideoLibrary } from '../../paradigm/types';
 import PreparationReview from './PreparationReview';
 import PreparationNavigation from './PreparationNavigation';
+import { SingleMusicPlan } from './SingleMusicPlan';
 import PreparationMaterials from './PreparationMaterials';
 import { PreparationMusic } from './PreparationMusic';
 import PreparationConnection from './PreparationConnection';
@@ -78,17 +77,14 @@ export default function ExperimentSettings() {
     if (schedule.plan && !updateEffectDraft({})) return;
     schedule.redraw(schedule.plan);
   };
-  const plan = {
-    userId: currentUser?.id ?? '',
-    subjectId: effectDraft.subjectId.trim(),
-    kind: destination === 'paradigm' ? paradigmKind : ('effect_evaluation' as const),
-    ...(destination === 'effect' && {
-      condition: effectDraft.condition,
-      method: effectDraft.condition === 'regulation' ? effectDraft.method : undefined,
-      seriesId: schedule.plan?.seriesId,
-      round: schedule.plan?.round,
-    }),
-  };
+  const plan: RecordingPlan =
+    destination === 'effect'
+      ? effectRecordingPlan(currentUser?.id ?? '', effectDraft, schedule.plan)
+      : {
+          userId: currentUser?.id ?? '',
+          subjectId: effectDraft.subjectId.trim(),
+          kind: paradigmKind,
+        };
   const planKey = recordingPlanKey(plan);
   const preparedPath =
     !awaitingPlan && preferences.recordingPlanKey === planKey
@@ -136,15 +132,7 @@ export default function ExperimentSettings() {
     if (!isCurrent()) return;
     setStatus(nextStatus);
     setPorts(nextPorts);
-    setPort(
-      (currentPort) =>
-        nextStatus.portName ||
-        (nextPorts.some((item) => item.portName === currentPort)
-          ? currentPort
-          : // Never auto-pick a Bluetooth virtual port: on this lab machine COM3/COM4
-            // are paired-earphone SPP ports that open but reject every write.
-            nextPorts.find((item) => item.kind !== 'bluetooth')?.portName || ''),
-    );
+    setPort((currentPort) => nextStatus.portName || preferredTriggerPort(nextPorts, currentPort));
   }, []);
   useEffect(() => {
     if (!desktop) return;
@@ -174,28 +162,18 @@ export default function ExperimentSettings() {
       mounted = false;
     };
   }, [desktop, refresh]);
-  const copyPath = (test: boolean) =>
+  const copyPath = (test: boolean, fresh = false) =>
     perform('recordingPath', '准备保存路径', async () => {
-      if (!plan.subjectId || !plan.userId) throw new Error('请先填写被试 ID。');
       if (awaitingPlan) throw new Error('请先核对素材计划。');
-      const path = preparedPath || (await reserveRecordingPath(plan)).path;
-      if (!preparedPath) {
-        const next = {
-          ...preferences,
-          expectedRecordingName: path,
-          recordingPlanKey: planKey,
-          externalRecordingConfirmed: false,
-        };
-        writeExperimentPreferences(next);
-        setPreferences(next);
-      }
-      const target = test ? triggerCheckPath(path) : path;
-      try {
-        await navigator.clipboard.writeText(target);
-        setNotice('完整路径已复制。请在 ActiView 的 Start File 文件名栏中粘贴。');
-      } catch {
-        setNotice('请从上方路径框中复制完整路径，粘贴到 ActiView 的 Start File 文件名栏。');
-      }
+      setNotice(
+        await copyRecordingDestination(
+          plan,
+          preferences,
+          fresh ? '' : preparedPath,
+          test,
+          savePreferences,
+        ),
+      );
     });
   const busyClass = (key: string) => (busyKey === key ? styles.isBusy : '');
   const goToStep = (index: number) => {
@@ -206,7 +184,9 @@ export default function ExperimentSettings() {
   const enterExperiment = () => {
     if (!canEnter || busy) return '请先完成准备并核对当前设置。';
     if (destination === 'effect') {
-      if (!prepareEffectHandoff({ ...effectDraft, sequence: schedule.plan })) {
+      if (
+        !prepareEffectHandoff({ ...effectDraft, preparedBy: plan.userId, sequence: schedule.plan })
+      ) {
         const reason = '未能交接本次配置。请检查当前评价是否已结束，然后重试。';
         setError(reason);
         return reason;
@@ -280,7 +260,11 @@ export default function ExperimentSettings() {
         </div>
         <div className={guide.headerStatus}>
           <span className={formal ? guide.formalMode : guide.rehearsalMode}>
-            {formal ? '正式实验 · 发送 Trigger' : '排练 · 不发送流程标记'}
+            {plan.hardwareTest
+              ? '空载联调 · 发送 Trigger'
+              : formal
+                ? '正式实验 · 发送 Trigger'
+                : '排练 · 不发送流程标记'}
           </span>
           <span className={guide.deviceStatus} data-tested={status.connected && status.tested}>
             {status.connected
@@ -328,15 +312,20 @@ export default function ExperimentSettings() {
             </div>
             {step === 0 && (
               <PreparationPlan
+                account={currentUser?.username ?? ''}
                 {...{ destination, paradigmKind, effectDraft, updateEffectDraft }}
                 locked={locked || continuing}
                 mode={preferences.mode}
-                onMode={(mode) => updateEffectDraft({}, mode)}
+                onMode={(mode) => updateEffectDraft({ hardwareTest: false }, mode)}
                 onKind={(kind) => {
                   if (updateEffectDraft({})) setParadigmKind(kind);
                 }}
                 onDestination={(next) => {
-                  if (next !== destination && updateEffectDraft({})) setDestination(next);
+                  if (
+                    next !== destination &&
+                    updateEffectDraft({ hardwareTest: false, musicId: undefined })
+                  )
+                    setDestination(next);
                 }}
               />
             )}
@@ -382,6 +371,15 @@ export default function ExperimentSettings() {
                 }}
               />
             )}
+            {step === 2 && !sequence && plan.method === 'music' && (
+              <SingleMusicPlan
+                userId={plan.userId}
+                selected={effectDraft.musicId}
+                disabled={locked}
+                minutes={effectDraft.durationMinutes}
+                onSelect={(musicId) => updateEffectDraft({ musicId })}
+              />
+            )}
             {step === 2 &&
               sequence &&
               !continuing &&
@@ -408,6 +406,16 @@ export default function ExperimentSettings() {
             )}
             {step === 3 && (
               <PreparationRecording
+                userId={plan.userId}
+                subjectId={plan.subjectId}
+                remoteRecording={!!preferences.remoteRecording}
+                onRemoteChange={(remoteRecording) =>
+                  savePreferences({
+                    ...preferences,
+                    remoteRecording,
+                    externalRecordingConfirmed: false,
+                  })
+                }
                 {...{ formal, confirmed }}
                 locked={locked || !desktop || pathBlocked}
                 path={preparedPath}
@@ -416,6 +424,16 @@ export default function ExperimentSettings() {
                   savePreferences({ ...preferences, externalRecordingConfirmed })
                 }
               />
+            )}
+            {step === 3 && formal && preparedPath && (
+              <button
+                type="button"
+                className={styles.ghostButton}
+                disabled={locked || pathBlocked}
+                onClick={() => void copyPath(false, true)}
+              >
+                重新预留并复制新路径
+              </button>
             )}
             {step === 4 && (
               <PreparationReview

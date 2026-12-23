@@ -1259,7 +1259,22 @@
 .resultStep {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  min-width: 0;
+  gap: 8px;
+}
+
+.resultStep .headerActions {
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0;
+}
+
+.resultStep .headerActions :global(.MuiButton-root) {
+  flex: none;
+  width: auto;
+  min-height: var(--button-height-sm);
+  font-size: var(--text-sm);
+  padding-inline: var(--button-padding-inline-sm);
 }
 
 .noteCallout {
@@ -1274,6 +1289,7 @@
 }
 
 .tableFrame {
+  margin-block: 8px;
   background: #fff;
   border: 1px solid var(--ee-line);
   border-radius: var(--ee-radius-card);
@@ -1282,8 +1298,16 @@
 
 .dimensionTable {
   border-collapse: collapse;
-  min-width: 420px;
+  min-width: 300px;
   width: 100%;
+}
+
+.dimensionTable caption {
+  padding: 10px 14px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-cool);
+  text-align: left;
 }
 
 .dimensionTable th,
@@ -1322,9 +1346,11 @@
 
 /* Dimension name reads as the row's subject: a weight step up and a
    little extra inset from the frame edge. */
-.dimensionTable td:first-child {
+.dimensionTable tbody th {
+  background: transparent;
+  color: var(--ink);
   font-weight: 600;
-  padding-left: 18px;
+  white-space: nowrap;
 }
 
 .dimensionTable th:first-child {
@@ -1343,7 +1369,7 @@
   background: rgba(var(--ee-ink-rgb), 0.035);
 }
 
-.dimensionTable tbody tr:last-child td {
+.dimensionTable tbody tr:last-child > * {
   border-bottom: none;
 }
 
@@ -1388,18 +1414,23 @@
     padding: 18px 16px;
   }
 
-  .resultStep {
-    gap: 18px;
-  }
-
   .dimensionTable th,
   .dimensionTable td {
-    padding: 8px 10px;
+    padding: 8px 4px;
+    text-align: center;
+    font-size: var(--text-xs);
   }
 
-  .dimensionTable th:first-child,
-  .dimensionTable td:first-child {
-    padding-left: 14px;
+  .dimensionTable :is(th, td):not(:first-child) {
+    text-align: center;
+  }
+
+  .dimensionTable th:first-child {
+    padding-left: 6px;
+  }
+
+  .dimensionTable thead :is(th:nth-child(2), th:nth-child(3)) {
+    white-space: nowrap;
   }
 
   .countdownWrap {

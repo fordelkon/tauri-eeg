@@ -11,6 +11,8 @@ const plan: RecordingPlan = {
   subjectId: 'sub-001',
   kind: 'effect_evaluation',
   condition: 'natural_recovery',
+  emotion: 'anxiety',
+  durationMinutes: 1,
 };
 const file = 'D:/EEG/sub-001_ses-01_task-effectbaseline_run-02_eeg.bdf';
 const preferences = {
@@ -22,6 +24,9 @@ const preferences = {
 
 describe('ActiView preparation', () => {
   it('keeps the short test distinct from the reserved formal output', () => {
+    expect(triggerCheckPath(file.replace('_run-', '_acq-depressiontest_run-'))).toBe(
+      triggerCheckPath(file),
+    );
     expect(triggerCheckPath(file)).toBe(
       'D:/EEG/sub-001_ses-01_task-effectbaseline_acq-triggercheck_run-02_eeg.bdf',
     );
@@ -32,6 +37,10 @@ describe('ActiView preparation', () => {
   it('requires a fresh confirmation for another account, subject, task, or session', () => {
     for (const other of [
       { ...plan, userId: 'another' },
+      { ...plan, subjectId: 'sub-01' },
+      { ...plan, emotion: 'depression' as const },
+      { ...plan, hardwareTest: true },
+      { ...plan, durationMinutes: 3 },
       { ...plan, subjectId: 'sub-002' },
       { ...plan, session: 2 },
       { ...plan, kind: 'personal_calibration' as const },

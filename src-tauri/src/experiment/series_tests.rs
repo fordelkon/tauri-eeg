@@ -225,3 +225,92 @@ fn old_exports_do_not_introduce_an_exported_round_count() {
         assert_eq!(value["bytes"], f.read(name).len());
     }
 }
+
+#[test]
+fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
+    let (db, s) = database();
+    let live = run_round(&db, &s, 1);
+    let mut test = run_round(&db, &s, 2);
+    test.input.hardware_test = true;
+    let conn = db.lock().unwrap();
+    store::save_run(&conn, &test).unwrap();
+    // A pre-upgrade run has no hardwareTest field.
+    conn.execute(
+        "UPDATE experiment_runs SET data=json_remove(data,'$.hardwareTest') WHERE run_id=?1",
+        [&live.run_id],
+    )
+    .unwrap();
+    let history = scale_records::build_effect_history(
+        &scale_records::completed_effect_records(&conn).unwrap(),
+    );
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].experiment_run_id, live.run_id);
+    let report = |options| {
+        crate::effect_reports::build_report_content(&conn, serde_json::from_value(options).unwrap())
+            .unwrap()
+    };
+    let batch = report(json!({"kind":"batch","path":"unused"}));
+    assert!(batch.contains(&live.run_id));
+    assert!(!batch.contains(&test.run_id));
+    for (included, excluded) in [(&live, &test), (&test, &live)] {
+        let (series, count) =
+            crate::experiment::report::series_csv(&conn, "operator", &included.run_id).unwrap();
+        assert_eq!(count, 1);
+        assert!(series.contains(&included.run_id));
+        assert!(!series.contains(&excluded.run_id));
+        if included.input.hardware_test {
+            assert!(series.lines().next().unwrap().ends_with(",hardware_test"));
+            assert!(series.lines().nth(1).unwrap().ends_with(",true"));
+        }
+    }
+    let link = |phase: &str| {
+        crate::experiment::records::phase_record_id(&conn, &test.run_id, phase)
+            .unwrap()
+            .unwrap()
+    };
+    let single = |format: &str| {
+        report(json!({
+            "kind":"single","format":format,"path":"unused",
+            "baselineRecordId":link("baseline"),"postRecordId":link("post"),
+            "hardwareTest":false
+        }))
+    };
+    let parsed: serde_json::Value = serde_json::from_str(&single("json")).unwrap();
+    assert_eq!(parsed["hardwareTest"], true);
+    assert_eq!(parsed["method"], "music");
+    let csv = single("csv");
+    assert!(csv.lines().next().unwrap().ends_with(",hardware_test"));
+    assert!(csv.lines().skip(1).all(|line| line.ends_with(",true")));
+    let detail = crate::experiment::records::detail(&conn, &test.run_id).unwrap();
+    assert_eq!(detail["run"]["hardwareTest"], true);
+    assert_eq!(detail["scales"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn batch_keeps_latest_music_and_video_separately() {
+    let (db, s) = database();
+    let old = run_round(&db, &s, 1);
+    let mut video = run_round(&db, &s, 2);
+    let music = run_round(&db, &s, 3);
+    let conn = db.lock().unwrap();
+    video.input.method = Some("video".into());
+    store::save_run(&conn, &video).unwrap();
+    let ratings = scale_records::completed_effect_records(&conn).unwrap();
+    let history = scale_records::build_effect_history(&ratings);
+    assert_eq!(history.len(), 3);
+    let mut baseline = ratings[0].record.clone();
+    baseline.condition = Some("natural_recovery".into());
+    let linked = scale_records::LinkedMeasurement::new(baseline, Some("music".into()), false);
+    assert_eq!(linked.method, None);
+    let unknown = scale_records::LinkedMeasurement::new(ratings[0].record.clone(), None, false);
+    assert_eq!(unknown.method, None);
+    let latest = scale_records::latest_entry_per_subject_emotion_condition(&history);
+    assert_eq!(latest.len(), 2);
+    let csv = scale_records::build_batch_effect_report_csv(&latest);
+    assert!(csv.lines().next().unwrap().contains(",method,"));
+    assert!(!csv.contains(&old.run_id));
+    for (id, method) in [(video.run_id, "video"), (music.run_id, "music")] {
+        let row = csv.lines().find(|line| line.contains(&id)).unwrap();
+        assert!(row.contains(&format!(",{method},")));
+    }
+}

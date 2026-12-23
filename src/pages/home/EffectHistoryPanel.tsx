@@ -96,7 +96,9 @@ const HistoryRow = memo(function HistoryRow({
           />
           <span className={styles.historyRowTime}>{formatRunTimestamp(entry.postCreatedAt)}</span>
           <span className={styles.configChip}>素材类别 {labelForEmotion(entry.emotion)}</span>
-          <span className={styles.configChip}>{labelForHistoryCondition(entry.condition)}</span>
+          <span className={styles.configChip}>
+            {labelForHistoryCondition(entry.condition, entry.method)}
+          </span>
         </button>
 
         <IconButton
@@ -271,6 +273,10 @@ export default function EffectHistoryPanel() {
           </Button>
         </div>
       </div>
+
+      <p className={styles.panelHint}>
+        已标记为硬件联调的记录不参与汇总。批量导出按被试和目标情绪，分别保留自然恢复、视频调控和音乐调控的最近一次完整评价。
+      </p>
 
       {deleteError ? (
         <Alert severity="warning" onClose={() => setDeleteError(null)}>

@@ -1,4 +1,4 @@
-use crate::{db::AppDb, storage_paths::safe_username_dir_segment};
+use crate::{db::AppDb, experiment::StartInput, storage_paths::safe_username_dir_segment};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,7 +35,25 @@ pub struct ReservationInput {
     kind: String,
     condition: Option<String>,
     method: Option<String>,
+    emotion: Option<String>,
+    #[serde(default)]
+    hardware_test: bool,
     session: Option<u16>,
+}
+
+impl From<&StartInput> for ReservationInput {
+    fn from(run: &StartInput) -> Self {
+        Self {
+            user_id: run.user_id.clone(),
+            subject_id: run.subject_id.clone(),
+            kind: run.kind.clone(),
+            condition: run.condition.clone(),
+            method: run.method.clone(),
+            emotion: run.emotion.clone(),
+            hardware_test: run.hardware_test,
+            session: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -59,6 +77,23 @@ impl ReservationInput {
             ("effect_evaluation", Some("regulation"), Some("music")) => Ok("effectmusic"),
             ("effect_evaluation", Some("regulation"), Some("video")) => Ok("effectvideo"),
             _ => Err("请先选择有效的实验范式、条件和调控方式。".into()),
+        }
+    }
+
+    // The existing task column is part of the reservation's primary key.
+    // Qualifying it partitions counters without rewriting legacy rows or files.
+    pub(crate) fn reservation_key(&self) -> Result<String, String> {
+        let task = self.task()?;
+        let emotion = match (self.kind.as_str(), self.emotion.as_deref()) {
+            ("effect_evaluation", Some(value @ ("anxiety" | "depression" | "fear"))) => value,
+            ("effect_evaluation", Some(_)) => return Err("请选择有效的目标情绪。".into()),
+            _ => "",
+        };
+        let suffix = if self.hardware_test { "test" } else { "" };
+        if emotion.is_empty() && suffix.is_empty() {
+            Ok(task.into())
+        } else {
+            Ok(format!("{task}_acq-{emotion}{suffix}"))
         }
     }
 }
@@ -152,7 +187,7 @@ fn reserve(
     let owner = Uuid::parse_str(&input.user_id).map_err(|_| "请重新登录后预留保存位置。")?;
     let subject = input.subject_id.trim();
     let label = subject_label(subject)?;
-    let task = input.task()?;
+    let task = input.reservation_key()?;
     let session = input.session.unwrap_or(1);
     if session == 0 || !desktop.is_absolute() {
         return Err("无效的场次或桌面路径。".into());
@@ -232,6 +267,7 @@ mod tests {
     use std::time::Duration;
 
     mod archive;
+    mod naming;
 
     const OWNER: &str = "00000000-0000-4000-8000-000000000001";
     const OTHER: &str = "00000000-0000-4000-8000-000000000002";
@@ -273,6 +309,8 @@ mod tests {
             kind: "effect_evaluation".into(),
             condition: Some("natural_recovery".into()),
             method: Some("music".into()),
+            emotion: None,
+            hardware_test: false,
             session: None,
         }
     }

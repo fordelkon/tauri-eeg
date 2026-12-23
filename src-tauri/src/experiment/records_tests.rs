@@ -26,6 +26,7 @@ fn setup_music(minutes: f64) -> (Arc<Mutex<Connection>>, Service, Run) {
     let run: Run = service
         .call(Box::new(move |w| {
             w.start_formal_for_test(StartInput {
+                hardware_test: false,
                 user_id: "operator".into(),
                 subject_id: "subject".into(),
                 kind: "effect_evaluation".into(),

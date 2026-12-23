@@ -6,6 +6,7 @@ export type TriggerPort = {
   portName: string;
   description: string;
   kind: TriggerPortKind;
+  ftdi?: boolean;
 };
 export type TriggerStatus = {
   connected: boolean;
@@ -16,6 +17,7 @@ export type TriggerStatus = {
   lastError: string | null;
 };
 export type ExperimentRun = {
+  hardwareTest?: boolean;
   runId: string;
   userId: string | null;
   subjectId: string;
@@ -36,6 +38,8 @@ export type ExperimentRun = {
   bdfFiles: string[];
 };
 export type CreateRunInput = {
+  hardwareTest?: boolean;
+  remoteRecording?: boolean;
   userId: string | null;
   subjectId: string;
   flowKind: string;
@@ -70,17 +74,28 @@ export type EmitEventInput = {
 };
 
 export const listTriggerPorts = () => invoke<TriggerPort[]>('trigger_list_ports');
+export type RecordingProbe =
+  | { state: 'unreserved' | 'missing' | 'pending' | 'unavailable' | 'invalid' | 'finalized' }
+  | { state: 'data'; bytes: number };
+
+export function inspectReservedBdf(userId: string, subjectId: string, path: string) {
+  return invoke<RecordingProbe>('inspect_reserved_bdf', { userId, subjectId, path });
+}
+
 export const getTriggerStatus = () => invoke<TriggerStatus>('trigger_status');
 export const connectTrigger = (portName: string) =>
   invoke<TriggerStatus>('trigger_connect', { portName });
 export const disconnectTrigger = () => invoke<TriggerStatus>('trigger_disconnect');
 export const testTrigger = () => invoke<TriggerStatus>('trigger_test');
 
-export function createRun({ flowKind, ...input }: CreateRunInput) {
+export function createRun({ flowKind, remoteRecording, ...input }: CreateRunInput) {
   if (!input.userId) return Promise.reject(new Error('请先登录再开始实验。'));
   if (!__EXPERIMENT_DEV__ && input.mode !== 'formal')
     return Promise.reject(new Error('发布版仅支持正式实验。'));
-  return invoke<ExperimentRun>('experiment_start', { input: { ...input, kind: flowKind } });
+  return invoke<ExperimentRun>('experiment_start', {
+    input: { ...input, kind: flowKind },
+    ...(remoteRecording === true && input.mode === 'formal' ? { remoteRecording: true } : {}),
+  });
 }
 
 export async function emitEvent({ eventName, frontendMonotonicMs, ...input }: EmitEventInput) {

@@ -84,7 +84,13 @@ export default function PreparationReview({
         </div>
         <div>
           <dt>运行模式</dt>
-          <dd>{formal ? '正式实验 · 发送 Trigger' : '排练 · 不发送流程标记'}</dd>
+          <dd>
+            {effectDraft.hardwareTest
+              ? '空载联调 · 发送 Trigger · 排除统计'
+              : formal
+                ? '正式实验 · 发送 Trigger'
+                : '排练 · 不发送流程标记'}
+          </dd>
         </div>
         <div>
           <dt>触发盒</dt>
@@ -104,10 +110,15 @@ export default function PreparationReview({
                 ? '诱发视频库'
                 : '视频素材'}
           </dt>
-          <dd>{readiness.steps.materials === 'ready' ? '已验证' : '需要验证'}</dd>
+          <dd>
+            {readiness.steps.materials === 'ready' ? '已验证' : '需要验证'}
+            {music &&
+              !effectDraft.options &&
+              (effectDraft.musicId ? ' · 已预选音乐' : ' · 诱发后选曲')}
+          </dd>
         </div>
         <div>
-          <dt>BDF 保存</dt>
+          <dt>BDF 保存{formal && (preferences.remoteRecording ? ' · 异机' : ' · 本机')}</dt>
           <dd>
             {formal
               ? readiness.steps.recording === 'ready'

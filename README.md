@@ -189,13 +189,13 @@ BDF 事件时间只表示硬件标记在采样时间轴上的位置。屏幕亮�
 
 应用自动核对标记、保存实验日志和区间表。核对通过且所有区间完整时，在本机生成 MNE 持续注释和 2 秒 EEG 分窗。结果页显示归档路径、标记数和分析状态。首次使用请按[本机分析环境](docs/biosemi-operation.md#本机分析环境)准备依赖。归档过程不会自动下载软件或上传数据。
 
-例如账号和被试均为 `sub-001`，音乐调控的第一轮录制按下列结构保存。
+例如账号和被试均为 `sub-001`，悲伤诱发后的音乐调控第一轮按下列结构保存。账号与被试不同、旧版目录和测试数据的处理见[EEG 数据使用指南](docs/eeg-data-guide.md)。
 
 ```text
 桌面/EEG数据集/
-├── sub-001/ses-01/eeg/task-effectmusic_run-01/          原始 BDF
-└── derivatives/sub-001/ses-01/task-effectmusic_run-01/  日志、核对报告与 TSV
-    └── mne/                                             FIF、窗口索引与统计
+├── sub-001/ses-01/eeg/task-effectmusic_acq-depression_run-01/          原始 BDF
+└── derivatives/sub-001/ses-01/task-effectmusic_acq-depression_run-01/  日志、核对报告与 TSV
+    └── mne/                                                            FIF、窗口索引与统计
 ```
 
 重复操作会新增 `-rev-02` 等同级目录，原始 BDF 和已有归档保持不变。详见[归档目录、失败处理与手动导出](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)。

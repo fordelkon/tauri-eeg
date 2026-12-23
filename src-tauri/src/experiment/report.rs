@@ -13,15 +13,30 @@ pub fn pre_induction_for_pair(
     baseline: &ScaleRecord,
     post: &ScaleRecord,
 ) -> Result<ScaleRecord, String> {
-    let first_id:String = conn.query_row(
-        "SELECT first.record_id FROM experiment_scales first
+    evaluation_for_pair(conn, baseline, post).map(|first| first.record)
+}
+
+/// Read the purpose from the stored run, never from the export request.
+pub(crate) fn evaluation_for_pair(
+    conn: &Connection,
+    baseline: &ScaleRecord,
+    post: &ScaleRecord,
+) -> Result<scale_records::LinkedMeasurement, String> {
+    let (first_id, hardware_test, method): (String, bool, Option<String>) = conn.query_row(
+        "SELECT first.record_id, COALESCE(json_extract(r.data,'$.hardwareTest'),0), json_extract(r.data,'$.method')
+         FROM experiment_scales first
+         JOIN experiment_runs r ON r.run_id = first.run_id
          JOIN experiment_scales baseline ON baseline.run_id = first.run_id
          JOIN experiment_scales post ON post.run_id = first.run_id
          WHERE first.measurement_time=?1 AND baseline.record_id=?2 AND baseline.measurement_time='baseline'
            AND post.record_id=?3 AND post.measurement_time='post'",
-        params![PHASE_PRE_INDUCTION, baseline.id, post.id], |row| row.get(0),
+        params![PHASE_PRE_INDUCTION, baseline.id, post.id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     ).map_err(|_| "需要同一次实验内的诱发前、诱发后和条件后三份评分。".to_owned())?;
-    scale_records::get_scale_record(conn, &first_id)
+    Ok(scale_records::LinkedMeasurement::new(
+        scale_records::get_scale_record(conn, &first_id)?,
+        method,
+        hardware_test,
+    ))
 }
 
 fn eligible(run: &Run, user: &str) -> bool {
@@ -95,10 +110,12 @@ pub(crate) fn series_csv(
         let info = &run.input;
         if run.run_id != id
             || !eligible(&run, user)
+            || info.hardware_test != source.input.hardware_test
             || info.subject_id != source.input.subject_id
             || info.emotion != source.input.emotion
             || info.condition != source.input.condition
-            || info.method != source.input.method
+            || (info.condition.as_deref() == Some("regulation")
+                && info.method != source.input.method)
             || info.duration_minutes != source.input.duration_minutes
         {
             continue;
@@ -161,9 +178,16 @@ pub(crate) fn series_csv(
             ",{d}_t0,{d}_t1,{d}_t2,{d}_induction_change,{d}_condition_change"
         ));
     }
+    // Append a marker to test-only exports and keep participant CSVs compatible.
+    if source.input.hardware_test {
+        csv.push_str(",hardware_test");
+    }
     for row in rounds.values() {
         csv.push_str("\r\n");
         csv.push_str(row);
+        if source.input.hardware_test {
+            csv.push_str(",true");
+        }
     }
     Ok((csv, rounds.len()))
 }

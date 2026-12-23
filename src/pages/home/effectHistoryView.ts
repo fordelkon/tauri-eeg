@@ -1,5 +1,9 @@
 import type { EffectHistoryEntryView } from '../../mentalScale/scaleRecordsApi';
-import { EFFECT_EMOTION_OPTIONS, labelForCondition } from './effectEvaluationFlow';
+import {
+  EFFECT_EMOTION_OPTIONS,
+  EFFECT_METHOD_OPTIONS,
+  labelForCondition,
+} from './effectEvaluationFlow';
 
 /**
  * Pure view-model for the history review tab: subject grouping, filtering,
@@ -95,7 +99,16 @@ export function labelForEmotion(emotion: string | null): string {
   return EFFECT_EMOTION_OPTIONS.find((option) => option.value === emotion)?.label ?? emotion;
 }
 
-export function labelForHistoryCondition(condition: string | null): string {
+export function labelForHistoryCondition(
+  condition: string | null,
+  method?: EffectHistoryEntryView['method'],
+): string {
+  if (condition === 'regulation' && method) {
+    return (
+      EFFECT_METHOD_OPTIONS.find((option) => option.value === method)?.label ??
+      labelForCondition(condition)
+    );
+  }
   return labelForCondition(condition);
 }
 

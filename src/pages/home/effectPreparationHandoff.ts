@@ -15,7 +15,14 @@ import {
 
 export type EffectPreparationDraft = Pick<
   EffectEvaluationFlowState,
-  'subjectId' | 'method' | 'condition' | 'emotion' | 'durationMinutes'
+  | 'subjectId'
+  | 'method'
+  | 'condition'
+  | 'emotion'
+  | 'durationMinutes'
+  | 'hardwareTest'
+  | 'musicId'
+  | 'preparedBy'
 > & { options?: SequenceOptions; sequence?: EffectSequence; durationChosen?: boolean };
 
 export function readEffectDraft(
@@ -24,10 +31,16 @@ export function readEffectDraft(
   storage: FlowStorage = window.sessionStorage,
 ): EffectPreparationDraft {
   const saved = readFlowStateFromStorage(storage);
-  if (saved && saved.subjectId.trim() && !saved.runId && saved.step <= 1) {
+  if (
+    saved &&
+    (!saved.preparedBy || saved.preparedBy === user?.id) &&
+    saved.subjectId.trim() &&
+    !saved.runId &&
+    saved.step <= 1
+  ) {
     const { sequence } = saved;
-    if (!sequence) return { ...saved, durationChosen: true };
-    if (sequence.userId === user?.id && saved.runMode === mode) {
+    if (!sequence && saved.runMode === mode) return { ...saved, durationChosen: true };
+    if (sequence && sequence.userId === user?.id && saved.runMode === mode) {
       return {
         ...saved,
         durationChosen: true,
@@ -64,6 +77,9 @@ export function reviseSingleHandoff(
         serializeFlowState({
           ...createEffectEvaluationFlowState(),
           subjectId,
+          hardwareTest: draft.hardwareTest,
+          musicId: draft.musicId,
+          preparedBy: draft.preparedBy,
           emotion,
           condition,
           method,
@@ -110,6 +126,7 @@ export function prepareEffectHandoff(
   if (existing?.sequence && existing.step === 1 && !existing.runId && existing.sequence.round > 1) {
     if (
       existing.runMode !== mode ||
+      Boolean(existing.hardwareTest) !== Boolean(draft.hardwareTest) ||
       existing.subjectId !== subjectId.trim() ||
       existing.emotion !== emotion ||
       existing.method !== method ||
@@ -123,6 +140,9 @@ export function prepareEffectHandoff(
     ...createEffectEvaluationFlowState(),
     step: 1,
     subjectId: subjectId.trim(),
+    hardwareTest: draft.hardwareTest,
+    musicId: draft.musicId,
+    preparedBy: draft.preparedBy,
     method,
     condition,
     emotion,

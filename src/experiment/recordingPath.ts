@@ -8,6 +8,10 @@ export type RecordingPlan = {
   kind: 'effect_evaluation' | ParadigmSessionKind;
   condition?: 'natural_recovery' | 'regulation';
   method?: 'music' | 'video';
+  emotion?: 'anxiety' | 'depression' | 'fear';
+  hardwareTest?: boolean;
+  durationMinutes?: number;
+  musicId?: string;
   session?: number;
   seriesId?: string;
   round?: number;
@@ -24,6 +28,9 @@ export function recordingPlanKey(plan: RecordingPlan): string {
     plan.kind,
     effect ? plan.condition : null,
     effect && plan.condition === 'regulation' ? plan.method : null,
+    ...(effect
+      ? [plan.emotion, Boolean(plan.hardwareTest), plan.durationMinutes, plan.musicId]
+      : []),
     ...(effect && plan.seriesId ? [plan.seriesId, plan.round] : []),
   ]);
 }
@@ -45,5 +52,5 @@ export function requirePreparedRecording(preferences: ExperimentPreferences, pla
 }
 
 export function triggerCheckPath(path: string): string {
-  return path.replace(/_run-(\d+)_eeg\.bdf$/i, '_acq-triggercheck_run-$1_eeg.bdf');
+  return path.replace(/(?:_acq-[a-z]+)?_run-(\d+)_eeg\.bdf$/i, '_acq-triggercheck_run-$1_eeg.bdf');
 }

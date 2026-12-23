@@ -5,6 +5,7 @@ export type ExperimentPreferences = {
   externalRecordingConfirmed: boolean;
   expectedRecordingName: string;
   recordingPlanKey?: string;
+  remoteRecording?: boolean;
 };
 export const EXPERIMENT_PREFERENCES_KEY = 'biosemi.experimentPreferences.v1';
 const defaults: ExperimentPreferences = {
@@ -27,6 +28,9 @@ export function parseExperimentPreferences(raw: string | null): ExperimentPrefer
     if (!__EXPERIMENT_DEV__ && value.mode !== 'formal') return { ...defaults };
     return {
       mode: value.mode === 'formal' ? 'formal' : 'rehearsal',
+      ...(value.mode === 'formal' && 'remoteRecording' in value && value.remoteRecording === true
+        ? { remoteRecording: true }
+        : {}),
       ...('recordingPlanKey' in value && typeof value.recordingPlanKey === 'string'
         ? { recordingPlanKey: value.recordingPlanKey }
         : {}),

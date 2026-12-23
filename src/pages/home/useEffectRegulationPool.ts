@@ -36,6 +36,7 @@ export function useEffectRegulationPool(
   method: EffectRegulationMethod | null,
   materials: ReturnType<typeof useEffectInductionPool>,
   sequence?: EffectSequence,
+  musicId?: string,
 ) {
   const { calm, musicOwner } = materials;
   const limit = sequence ? SEQUENCE_MUSIC_LIMIT : MUSIC_HISTORY_PLAYER_LIMIT;
@@ -70,15 +71,18 @@ export function useEffectRegulationPool(
   );
   return {
     inductionStatus:
-      sequence && status.kind === 'ready'
-        ? verifyRoundPool(
-            sequence,
-            musicOwner,
-            materials.pool,
-            method === 'music' ? musicTracks : calm,
-          )
-        : status,
-    isInductionPoolLoading: materials.isLoading || Boolean(sequence && history.isLoading),
+      musicId && !musicTracks.some((t) => t.id === musicId)
+        ? { kind: 'blocked' as const, copy: '未找到预选曲目，请返回实验设置重新选择或取消预选。' }
+        : sequence && status.kind === 'ready'
+          ? verifyRoundPool(
+              sequence,
+              musicOwner,
+              materials.pool,
+              method === 'music' ? musicTracks : calm,
+            )
+          : status,
+    isInductionPoolLoading:
+      materials.isLoading || Boolean((sequence || musicId) && history.isLoading),
     musicHistoryFailed: history.failed,
     isRegulationPoolLoading: method === 'video' && materials.isLoading,
     regulationPoolStatus,

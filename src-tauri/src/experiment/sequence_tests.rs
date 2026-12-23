@@ -6,6 +6,7 @@ mod series_tests;
 
 fn input() -> StartInput {
     StartInput {
+        hardware_test: false,
         user_id: "operator".into(),
         subject_id: "subject".into(),
         kind: "effect_evaluation".into(),

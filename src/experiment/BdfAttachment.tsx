@@ -99,13 +99,20 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
   }
   return (
     <section className={styles.attachment} aria-label="BDF 归档">
-      <h3 aria-live="polite">
-        {replacing ? `已关联 BDF · ${run.bdfFiles.length} 个文件` : '关联 BDF 文件'}
-      </h3>
+      <div className={styles.attachmentHeading}>
+        <h3 aria-live="polite">
+          {replacing ? `已关联 BDF · ${run.bdfFiles.length} 个文件` : '关联 BDF 文件'}
+        </h3>
+        <span className={styles.meta}>
+          {run.subjectId} · 编号 {run.runId.slice(0, 8)}
+        </span>
+        {run.hardwareTest && <span className={styles.testLabel}>空载联调</span>}
+      </div>
       {!replacing && <p>先在 ActiView 停止保存。如有分卷，请一次选中全部文件。</p>}
-      {completed && (
-        <p>归档会核对标记、导出日志并在本机按 2 秒分窗。每次新建目录，保留原始 BDF 和已有结果。</p>
+      {completed && !receipt && (
+        <p>核验标记、导出日志并按 2 秒分窗。每次归档都会新建目录并保留原文件。</p>
       )}
+      {completed && receipt && <ArchiveReceipt {...receipt} />}
       {files.length > 0 && (
         <ul className={styles.fileList}>
           {files.map((path) => (
@@ -228,7 +235,6 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
           正在核对 BDF 并生成本地分析结果，请勿关闭应用。可在本窗口的实验记录中查看结果。
         </p>
       )}
-      {completed && receipt && <ArchiveReceipt {...receipt} />}
       {completed && job?.state === 'failed' && (
         <p role="alert" className={styles.error}>
           {job.error}
@@ -251,10 +257,7 @@ function ArchiveReceipt({ path, bdfAudit, analysis }: Omit<ArchiveResult, 'run'>
       ? 'MNE 分窗失败'
       : '已跳过 MNE 分窗';
   return (
-    <div className={styles.exportSummary} role={done ? 'status' : 'alert'}>
-      <p>
-        归档目录 <code>{path}</code>
-      </p>
+    <div className={styles.receipt} role={done ? 'status' : 'alert'}>
       <p className={bdfAudit.matched ? styles.notice : styles.warning}>
         <strong>BDF 标记{bdfAudit.matched ? '核对一致' : '需人工核对'}</strong>
         {' · '}实际 {bdfAudit.observed} / 预期 {bdfAudit.expected}
@@ -264,6 +267,9 @@ function ArchiveReceipt({ path, bdfAudit, analysis }: Omit<ArchiveResult, 'run'>
         <strong>{analysisLabel}</strong>
         {done && analysis.epochCount !== undefined && ` · ${analysis.epochCount} 个窗口`}
         <span>{analysis.message}</span>
+      </p>
+      <p className={styles.folder}>
+        归档目录 <code>{path}</code>
       </p>
     </div>
   );

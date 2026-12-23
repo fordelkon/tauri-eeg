@@ -190,7 +190,7 @@ describe('induction and history', () => {
   test("the history panel shows each run's condition", () => {
     const panelSource = readText(new URL('./EffectHistoryPanel.tsx', import.meta.url));
     const viewSource = readText(new URL('./effectHistoryView.ts', import.meta.url));
-    expect(panelSource).toContain('labelForHistoryCondition(entry.condition)');
+    expect(panelSource).toContain('labelForHistoryCondition(entry.condition, entry.method)');
     expect(viewSource).toContain('export function labelForHistoryCondition');
   });
 });

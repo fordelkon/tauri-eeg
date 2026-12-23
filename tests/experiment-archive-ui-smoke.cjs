@@ -260,12 +260,15 @@ async function main() {
     await records.getByRole('alert').filter({ hasText: '读取实验记录失败' }).waitFor();
     assert.match(await row.innerText(), /BDF 已关联/);
     await page.evaluate((record) => {
+      sessionStorage.setItem('biosemi.experimentPreferences.v1',JSON.stringify({mode:'formal',expectedRecordingName:'',externalRecordingConfirmed:false}));
       sessionStorage.setItem(
         'effectEvaluation.flowState.v1',
         JSON.stringify({
           version: 7,
           step: 5,
-          subjectId: record.subjectId,
+          preparedBy: record.userId,
+          hardwareTest: true,
+          subjectId: 'sub-01',
           runId: record.runId,
           runMode: 'formal',
           emotion: record.emotion,
@@ -321,6 +324,19 @@ async function main() {
       const area = page.getByRole('region', { name: 'BDF 归档' });
       assert(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     }
+    await page.getByRole('button',{name:'同一被试下一条件'}).click();
+    await page.waitForURL('**/experiment-settings');
+    assert.equal(await page.getByLabel('被试 ID',{exact:true}).inputValue(),'sub-01');
+    assert.equal(await page.getByLabel('数据用途',{exact:true}).inputValue(),'test');
+    await page.getByText(/前导零不同/).waitFor();
+    const next = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('effectEvaluation.flowState.v1')));
+    assert.equal(next.runId,null);
+    assert.equal(next.step,0);
+    assert.equal(next.durationMinutes,1);
+    assert.equal(next.hardwareTest,true);
+    assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('biosemi.experimentPreferences.v1')).externalRecordingConfirmed),false);
+    await page.getByRole('button',{name:'使用账号编号 sub-001'}).click();
+    assert.equal(await page.getByLabel('被试 ID',{exact:true}).inputValue(),'sub-001');
     console.log(
       'Verified archive reads, BDF review, locks, one-click analysis and error recovery from history and results.',
     );

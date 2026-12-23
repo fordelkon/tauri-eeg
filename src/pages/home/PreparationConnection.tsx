@@ -48,6 +48,7 @@ export default function PreparationConnection({
   const selectedTriggerPort = ports.find(
     (item) => item.portName === (status.connected ? status.portName : port),
   );
+  const bluetooth = selectedTriggerPort?.kind === 'bluetooth';
   return (
     <>
       <h3 className={guide.subheading}>Trigger 接口</h3>
@@ -83,7 +84,7 @@ export default function PreparationConnection({
         </button>
         <button
           type="button"
-          disabled={locked || !desktop || (!status.connected && !port)}
+          disabled={locked || !desktop || (!status.connected && (!port || bluetooth))}
           className={busyClass('connect')}
           onClick={() =>
             void perform('connect', '连接触发盒', async () => {
@@ -94,6 +95,19 @@ export default function PreparationConnection({
           {status.connected ? '断开触发盒' : '连接触发盒'}
         </button>
       </div>
+      {bluetooth && (
+        <p className={styles.errorMessage} role="alert">
+          {selectedTriggerPort.portName} 是蓝牙虚拟串口。请改选触发盒对应的 USB 串口，通常标有
+          FTDI。
+        </p>
+      )}
+      {!status.connected && !port && !locked && desktop && (
+        <p className={styles.muted}>
+          {ports.some((item) => item.kind !== 'bluetooth')
+            ? '请在设备管理器核对触发盒的 COM 编号后手动选择。'
+            : '未找到可用串口。请接入 USB 触发盒，再刷新端口。'}
+        </p>
+      )}
       {formal && (
         <RecordingPathControl
           test
@@ -102,22 +116,14 @@ export default function PreparationConnection({
           onCopy={() => void copyPath(true)}
         />
       )}
-      {selectedTriggerPort?.kind === 'bluetooth' && (
-        <p className={styles.errorMessage} role="alert">
-          {selectedTriggerPort.portName} 是蓝牙虚拟串口（手机、耳机等配对设备），不是触发盒；
-          它可能显示「已连接」，但标记写入会失败。请插入 USB 触发盒后点击「刷新端口」， 并选择 USB
-          Serial Port（FTDI）。
-        </p>
-      )}
       {status.connected && !status.tested && (
         <p className={styles.muted}>
-          已连接但尚未测试：正式实验前必须先发送测试 Trigger（254），并在 ActiView/BDF
-          中确认收到标记。
+          已连接，尚未测试。请先在 ActiView 确认短测文件显示绿色 Saving，再发送 254。
         </p>
       )}
       <button
         type="button"
-        disabled={locked || !status.connected}
+        disabled={locked || !status.connected || bluetooth}
         className={`${styles.ghostButton} ${busyClass('test')}`}
         onClick={() =>
           void perform('test', '发送测试 Trigger', async () => {

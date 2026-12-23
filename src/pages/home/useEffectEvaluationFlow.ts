@@ -8,6 +8,9 @@ import { readStoredSubjectId, writeStoredSubjectId } from '../../storage/current
 import { savePhaseInstrumentRecord } from '../../mentalScale/scaleRecordsApi';
 import {
   clearFlowStateFromStorage,
+  nextConditionDraft,
+  FLOW_STORAGE_KEY,
+  serializeFlowState,
   createEffectEvaluationFlowState,
   readFlowStateFromStorage,
   writeFlowStateToStorage,
@@ -69,6 +72,19 @@ export function useEffectEvaluationFlow() {
   );
   const snapshot = useSyncExternalStore(execution.subscribe, execution.getSnapshot);
   const { state } = snapshot;
+  const nextDraft = state.step === 5 && nextConditionDraft(state,currentUser?.id ?? null,readExperimentPreferences().mode);
+  const [handoffError, setHandoffError] = useState('');
+  const continueSubject = () => {
+    if (!nextDraft) return false;
+    try {
+      consumeRecordingConfirmation();
+      window.sessionStorage.setItem(FLOW_STORAGE_KEY, serializeFlowState(nextDraft));
+      return true;
+    } catch {
+      setHandoffError('无法保留被试设置，请检查窗口存储后重试。');
+      return false;
+    }
+  };
   // Bind errors to the run and phase that mounted the media element.
   const { runId, step, preInductionRecordId } = state;
   const playback = useMemo(
@@ -80,6 +96,7 @@ export function useEffectEvaluationFlow() {
     state.condition === 'regulation' ? state.method : null,
     materials,
     state.sequence,
+    state.musicId,
   );
   const { inductionStatus, isInductionPoolLoading } = preflight;
   const resultReports = useEffectResultReports(state, currentUser?.id ?? null);
@@ -111,6 +128,8 @@ export function useEffectEvaluationFlow() {
     ...snapshot,
     beginInduction,
     resetFlow,
+    continueSubject: nextDraft ? continueSubject : null,
+    handoffError,
     ...preflight,
     isResumedRun: storedInitialState !== null && storedInitialState.runId !== null,
     ...playback,

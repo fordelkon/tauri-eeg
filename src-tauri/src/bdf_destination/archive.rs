@@ -25,6 +25,7 @@ pub(crate) fn archive_destination(
     check_directory(&fs::symlink_metadata(desktop).map_err(|_| "无法读取桌面目录。")?)?;
     let input = ReservationInput::deserialize(run).map_err(|_| "实验缺少归档所需的信息。")?;
     let task = input.task()?;
+    let key = input.reservation_key()?;
     let subject = input.subject_id.trim();
     let label = subject_label(subject)?;
     let owner = Uuid::parse_str(&input.user_id).map_err(|_| "请重新登录后归档。")?;
@@ -49,17 +50,22 @@ pub(crate) fn archive_destination(
         .map_err(|_| "无法读取 BDF 预留记录。")?;
     let (session, stem) = match reservation {
         Some((user_id, subject_id, session, reserved_task, index)) => {
+            // Existing effect runs already contain an emotion even though
+            // their original reservation only stored the unqualified task.
+            let legacy = reserved_task == task && !input.hardware_test;
             if user_id != input.user_id
                 || subject_id != subject
-                || reserved_task != task
+                || (!legacy && reserved_task != key)
                 || session == 0
                 || index == 0
             {
-                return Err("BDF 预留与本次实验的账号、被试、任务或编号不符。".into());
+                return Err(
+                    "BDF 预留与本次实验的账号、被试、任务、情绪、联调标识或编号不符。".into(),
+                );
             }
             (
                 format!("ses-{session:02}"),
-                format!("task-{task}_run-{index:02}"),
+                format!("task-{reserved_task}_run-{index:02}"),
             )
         }
         None => {
@@ -68,7 +74,15 @@ pub(crate) fn archive_destination(
                 .as_str()
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .ok_or("历史实验编号无效，无法自动归档。")?;
-            ("ses-unknown".to_owned(), format!("task-{task}_run-{id}"))
+            let fallback = if input.hardware_test {
+                key.as_str()
+            } else {
+                task
+            };
+            (
+                "ses-unknown".to_owned(),
+                format!("task-{fallback}_run-{id}"),
+            )
         }
     };
     let dataset = ensure_directory(desktop, "EEG数据集")?;

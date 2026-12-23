@@ -5,6 +5,31 @@
  * mounting React (same split as effectPipeline / effectReportExport).
  */
 
+import type { GeneratedMusicHistoryItem } from '../../music/musicAssets';
+export function musicChoiceLabel(item: GeneratedMusicHistoryItem): string {
+  const name = item.filePath.split(/[\\/]/).pop() || item.id;
+  return (
+    name +
+    ' · ' +
+    formatMusicDurationLabel(item.durationSeconds) +
+    ' · ' +
+    formatMusicHistoryTime(item.createdAt)
+  );
+}
+export function musicPlaybackHint(seconds: number | null, minutes: number): string {
+  const target = minutes * 60;
+  if (!seconds || seconds <= 0 || !Number.isFinite(seconds))
+    return '条件时长 ' + target + ' 秒，曲目不足时循环。';
+  return (
+    '条件时长 ' +
+    target +
+    ' 秒，' +
+    (seconds < target
+      ? '预计循环播放，约 ' + Math.ceil(target / seconds) + ' 遍（末遍可能截短）。'
+      : '无需循环。')
+  );
+}
+
 /** Maximum number of music-history entries the embedded list offers. */
 export const MUSIC_HISTORY_PLAYER_LIMIT = 8;
 
