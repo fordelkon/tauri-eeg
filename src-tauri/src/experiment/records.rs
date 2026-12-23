@@ -60,6 +60,18 @@ pub fn associate_bdf(
     user_id: &str,
     bdf_files: Vec<String>,
 ) -> Result<Run, String> {
+    let run = validate_association(conn, run_id, user_id, bdf_files)?;
+    store::save_run(conn, &run)?;
+    Ok(run)
+}
+
+/// Check a candidate without changing the saved association before a Status audit.
+pub(super) fn validate_association(
+    conn: &Connection,
+    run_id: &str,
+    user_id: &str,
+    bdf_files: Vec<String>,
+) -> Result<Run, String> {
     let mut run = store::run(conn, run_id)?;
     if run.input.user_id != user_id {
         return Err("该实验不属于当前账号。".into());
@@ -132,7 +144,6 @@ pub fn associate_bdf(
         }
     }
     run.bdf_files = bdf_files;
-    store::save_run(conn, &run)?;
     Ok(run)
 }
 

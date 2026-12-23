@@ -378,7 +378,8 @@ pub fn export(dest: &Path, data: &Value) -> Result<Option<Value>, String> {
             ));
         }
     }
-    let summary = json!({"matched":result.is_ok(),"expected":events.len(),"observed":edges.len(),"message":message});
+    let summary = json!({"matched":result.is_ok(),"expected":events.len(),"observed":edges.len(),
+        "message":message, "skippedCrossFileWindows":skipped});
     let timing = json!({
         "minLowGapSamples": min_gap,
         "minPulseWidthMs": min_width,

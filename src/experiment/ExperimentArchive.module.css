@@ -276,15 +276,18 @@
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
 }
-.notice {
+.notice,
+.attachment .notice {
   color: var(--success);
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
 }
-.warning {
+.warning,
+.attachment .warning {
   color: var(--warning-ink);
 }
 .exportSummary {
+  min-width: 0;
   display: grid;
   gap: 6px;
   padding: 12px;
@@ -298,6 +301,14 @@
 }
 .exportSummary span {
   display: block;
+}
+.exportSummary code {
+  user-select: all;
+  font-size: var(--text-xs);
+}
+.reviewActions {
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 .review {
   font-size: var(--text-base);

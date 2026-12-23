@@ -9,6 +9,9 @@ use std::{
 use tauri::State;
 use uuid::Uuid;
 
+mod archive;
+pub(crate) use archive::archive_destination;
+
 pub fn init(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS bdf_reservations (
@@ -91,7 +94,11 @@ fn ensure_directory(parent: &Path, name: &str) -> Result<PathBuf, String> {
         Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
         Err(_) => return Err("无法在桌面创建数据目录，请检查文件夹权限。".into()),
     }
-    let meta = fs::symlink_metadata(&path).map_err(|_| "无法读取数据目录。")?;
+    check_directory(&fs::symlink_metadata(&path).map_err(|_| "无法读取数据目录。")?)?;
+    Ok(path)
+}
+
+fn check_directory(meta: &fs::Metadata) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -102,7 +109,39 @@ fn ensure_directory(parent: &Path, name: &str) -> Result<PathBuf, String> {
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err("数据目录不存在或是链接。".into());
     }
-    Ok(path)
+    Ok(())
+}
+
+fn account_name(conn: &Connection, user_id: &str, owner: Uuid) -> Result<String, String> {
+    let username: String = conn
+        .query_row("SELECT username FROM users WHERE id=?1", [user_id], |r| {
+            r.get(0)
+        })
+        .optional()
+        .map_err(|_| "无法读取账号信息。")?
+        .ok_or("账号不存在，请重新登录。")?;
+    // Established lab accounts already have Desktop/EEG数据集/sub-001.
+    // Only this case-sensitive canonical spelling uses the short directory;
+    // e.g. "SUB-001" still gets its own UUID-qualified directory on Windows.
+    let account = if username.strip_prefix("sub-").is_some_and(|code| {
+        !code.is_empty() && code.len() <= 32 && code.bytes().all(|c| c.is_ascii_digit())
+    }) {
+        username
+    } else {
+        let display = safe_username_dir_segment(&username).unwrap_or_else(|_| "account".into());
+        format!("{}_{owner}", display.chars().take(24).collect::<String>())
+    };
+    Ok(account)
+}
+
+fn ensure_subject(root: &Path, account: &str, label: &str) -> Result<PathBuf, String> {
+    let account_dir = ensure_directory(root, account)?;
+    let subject_segment = format!("sub-{label}");
+    if account == subject_segment {
+        Ok(account_dir)
+    } else {
+        ensure_directory(&account_dir, &subject_segment)
+    }
 }
 
 fn reserve(
@@ -120,34 +159,9 @@ fn reserve(
     }
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|_| "无法开始预留记录。")?;
-    let username: String = tx
-        .query_row(
-            "SELECT username FROM users WHERE id=?1",
-            [&input.user_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|_| "无法读取账号信息。")?
-        .ok_or("账号不存在，请重新登录。")?;
-    // Established lab accounts already have Desktop/EEG数据集/sub-001.
-    // Only this case-sensitive canonical spelling uses the short directory;
-    // e.g. "SUB-001" still gets its own UUID-qualified directory on Windows.
-    let account = if username.strip_prefix("sub-").is_some_and(|code| {
-        !code.is_empty() && code.len() <= 32 && code.bytes().all(|c| c.is_ascii_digit())
-    }) {
-        username
-    } else {
-        let display = safe_username_dir_segment(&username).unwrap_or_else(|_| "account".into());
-        format!("{}_{owner}", display.chars().take(24).collect::<String>())
-    };
+    let account = account_name(&tx, &input.user_id, owner)?;
     let dataset = ensure_directory(desktop, "EEG数据集")?;
-    let account_dir = ensure_directory(&dataset, &account)?;
-    let subject_segment = format!("sub-{label}");
-    let subject_dir = if account == subject_segment {
-        account_dir
-    } else {
-        ensure_directory(&account_dir, &subject_segment)?
-    };
+    let subject_dir = ensure_subject(&dataset, &account, &label)?;
     let session_dir = ensure_directory(&subject_dir, &format!("ses-{session:02}"))?;
     let eeg = ensure_directory(&session_dir, "eeg")?;
 
@@ -216,6 +230,8 @@ pub async fn reserve_bdf_destination(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    mod archive;
 
     const OWNER: &str = "00000000-0000-4000-8000-000000000001";
     const OTHER: &str = "00000000-0000-4000-8000-000000000002";

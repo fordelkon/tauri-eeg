@@ -41,8 +41,8 @@ export default function RunLogActions({ run, userId, disabled, onBusyChange, onD
       {canAssociateBdf(run) && (
         <p className={styles.empty}>
           {run.bdfFiles.length
-            ? '导出时将回读已关联文件的 BDF Status，与实验日志核对标记。'
-            : '尚未关联 BDF，当前仅导出软件记录。'}
+            ? '如需另存日志，可自行选择目录。单独导出会核对 BDF 标记，不重复分窗。'
+            : '尚未关联 BDF，单独导出日志只包含软件记录。'}
         </p>
       )}
       <div className={styles.actions}>

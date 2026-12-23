@@ -62,6 +62,30 @@ async function main() {
               }
               record.bdfFiles = args.bdfFiles;
               return record;
+            case 'experiment_archive': {
+              window.archiveActions.push({ command, args });
+              if (window.holdArchive) {
+                await new Promise((resolve) => (window.releaseArchive = resolve));
+              }
+              const state = window.analysisState || 'completed';
+              const matched = state !== 'skipped';
+              if (matched) record.bdfFiles = args.bdfFiles;
+              return {
+                run: { ...record },
+                path: 'C:/preview/EEG数据集/derivatives/sub-001/ses-01/task-effectbaseline_run-02',
+                bdfAudit: {
+                  matched,
+                  observed: matched ? 10 : 9,
+                  expected: 10,
+                  message: matched ? '卷内最短回零间隔 4 个采样点' : '第 9 个标记不符',
+                },
+                analysis: {
+                  status: state,
+                  epochCount: state === 'completed' ? 67 : undefined,
+                  message: state === 'failed' ? '缺少本地 MNE 环境' : '已保存核对报告',
+                },
+              };
+            }
             case 'plugin:dialog|open':
               return args.options.directory ? 'C:/preview/export' : window.archiveFiles;
             case 'experiment_export':
@@ -201,6 +225,36 @@ async function main() {
       assert.match(await report.innerText(), new RegExp('实际 ' + audit.observed + '.*预期 10'));
       await records.getByText('C:/preview/export/experiment-archive', { exact: false }).waitFor();
     }
+    const archive = records.getByRole('button', { name: '核验并归档', exact: true });
+    await page.evaluate(() => (window.holdArchive = true));
+    await archive.click();
+    await page.waitForFunction(() => !!window.releaseArchive);
+    for (const name of ['归档中…', '刷新记录', '导出实验日志', '删除记录', '重新选择 BDF 文件']) {
+      assert(await records.getByRole('button', { name }).isDisabled(), name);
+    }
+    await page.evaluate(() => {
+      window.holdArchive = false;
+      window.releaseArchive();
+    });
+    await records.getByText(/67 个窗口/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.archiveActions.at(-1)), {
+      command: 'experiment_archive',
+      args: { runId: run.runId, userId, bdfFiles: paths },
+    });
+    await row.click();
+    await row.click();
+    await records.getByText(/67 个窗口/).waitFor();
+    await page.evaluate(() => {
+      window.analysisState = 'skipped';
+      window.archiveFiles = ['C:/preview/wrong.bdf'];
+    });
+    await replace.click();
+    await review.getByRole('button', { name: '核验并归档', exact: true }).click();
+    await records.getByRole('alert').filter({ hasText: '已跳过 MNE 分窗' }).waitFor();
+    await records.getByText('part2.bdf', { exact: true }).waitFor();
+    await page.evaluate(() => (window.analysisState = 'failed'));
+    await archive.click();
+    await records.getByRole('alert').filter({ hasText: '缺少本地 MNE 环境' }).waitFor();
     await page.evaluate(() => (window.failRefresh = true));
     await records.getByRole('button', { name: '刷新记录' }).click();
     await records.getByRole('alert').filter({ hasText: '读取实验记录失败' }).waitFor();
@@ -253,8 +307,22 @@ async function main() {
       run.runId,
       run.runId,
     ]);
+    await page.reload();
+    await page.getByRole('button', { name: '核验并归档', exact: true }).click();
+    await page.getByText(/67 个窗口/).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.archiveActions), [
+      {
+        command: 'experiment_archive',
+        args: { runId: run.runId, userId, bdfFiles: [run.expectedRecordingName] },
+      },
+    ]);
+    for (const width of [390, 800, 1366]) {
+      await page.setViewportSize({ width, height: 800 });
+      const area = page.getByRole('region', { name: 'BDF 归档' });
+      assert(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    }
     console.log(
-      'Verified deferred archive reads, search, BDF review, locks and exports from history and results.',
+      'Verified archive reads, BDF review, locks, one-click analysis and error recovery from history and results.',
     );
   } finally {
     await browser.close();

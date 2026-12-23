@@ -20,7 +20,7 @@ export default function PreparationArchive() {
         <FolderOpenRoundedIcon aria-hidden="true" fontSize="small" />
         <span>
           <strong>实验归档</strong>
-          <span>关联 BDF 与导出日志</span>
+          <span>核验 BDF、自动分窗与导出日志</span>
         </span>
         <ExpandMoreRoundedIcon aria-hidden="true" fontSize="small" />
       </summary>

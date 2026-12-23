@@ -53,7 +53,7 @@ export const steps = [
     instructions: [
       '核对运行模式与本次配置，准备就绪后进入所选流程。',
       '实验运行时，tauri-eeg 自动打标，ActiView 持续保存。',
-      '实验结束后在 ActiView 正常停止保存，再关联 BDF、导出日志。',
+      '实验完成后在 ActiView 停止保存，再到结果页点击「核验并归档」。',
     ],
   },
 ] satisfies { id: PreparationStep; title: string; software: string; instructions: string[] }[];

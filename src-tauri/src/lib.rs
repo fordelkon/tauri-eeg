@@ -565,6 +565,7 @@ pub fn run() {
             experiment::experiment_get,
             experiment::experiment_delete,
             experiment::experiment_associate_bdf,
+            experiment::experiment_archive,
             experiment::experiment_save_trial,
             experiment::experiment_export,
             save_scale_record,

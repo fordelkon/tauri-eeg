@@ -76,7 +76,7 @@ flowchart LR
         Audit -->|核对通过| Tables
         BDF -.-> MNE
         Tables -.->|定位各段| MNE
-        MNE -.->|运行分窗脚本| FIF
+        MNE -.->|一键归档或手动分窗| FIF
     end
 ```
 
@@ -183,12 +183,29 @@ Trigger 链路测试验证“应用 → 触发盒 → BioSemi → BDF Status”�
 
 BDF 事件时间只表示硬件标记在采样时间轴上的位置。屏幕亮起或声音实际输出相对 Trigger 的延迟，需要另外测量，不能据此宣称微秒级刺激同步精度。
 
+### 一键核验并归档
+
+个人校准、独立诱发、音乐调控、视频调控和自然恢复共用同一套归档流程。每轮正式实验完成后，在 ActiView **停止保存**，再到结果页点击 **核验并归档**。历史运行也可在「实验设置 → 实验归档」展开对应记录操作。改名、移动或分卷时先选中全部 BDF，按实际采集顺序排列，在对话框内点击同名按钮。
+
+应用自动核对标记、保存实验日志和区间表。核对通过且所有区间完整时，在本机生成 MNE 持续注释和 2 秒 EEG 分窗。结果页显示归档路径、标记数和分析状态。首次使用请按[本机分析环境](docs/biosemi-operation.md#本机分析环境)准备依赖。归档过程不会自动下载软件或上传数据。
+
+例如账号和被试均为 `sub-001`，音乐调控的第一轮录制按下列结构保存。
+
+```text
+桌面/EEG数据集/
+├── sub-001/ses-01/eeg/task-effectmusic_run-01/          原始 BDF
+└── derivatives/sub-001/ses-01/task-effectmusic_run-01/  日志、核对报告与 TSV
+    └── mne/                                             FIF、窗口索引与统计
+```
+
+重复操作会新增 `-rev-02` 等同级目录，原始 BDF 和已有归档保持不变。详见[归档目录、失败处理与手动导出](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)。
+
 ### 用 MNE 读取 BDF 并核对事件
 
 **请保留 ActiView 保存的所有原始 BDF 分卷和对应的实验日志。** MNE 可以直接读取 BDF。关联后点击「导出实验日志」，应用只读核对 Status。通过核对后，`bdf_events.tsv` 给出每个硬件标记的位置，`bdf_windows.tsv` 给出每段刺激的范围。两张表都不含脑电波形。详见[文件与核对规则](docs/biosemi-operation.md#完成后关联-bdf-并核对日志)。
 
 - **查看完整波形或提取整段刺激**：按[直接读取 BDF 的示例](docs/biosemi-mne-segmentation.md#直接读取-bdf-中的整段脑电)操作，无需生成 FIF。
-- **反复使用固定长度的 EEG 窗口**：在仓库根目录运行 `uv run tools/eeg/segment.py "实验日志导出目录"`。脚本另存 MNE 注释和分窗结果，默认每窗 2 秒。详见[可选的 FIF 导出](docs/biosemi-mne-segmentation.md#从导出文件到-mne)。
+- **反复使用固定长度的 EEG 窗口**：直接打开归档中的 `mne/`。需要更换窗长或对以前导出的日志补做分析时，参见[单独运行分窗脚本](docs/biosemi-mne-segmentation.md#从导出文件到-mne)。
 
 ### 按实验条件核对事件序列
 

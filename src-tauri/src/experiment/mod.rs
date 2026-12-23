@@ -1,8 +1,12 @@
+mod archive;
+#[cfg(test)]
+mod archive_tests;
 mod bdf_audit;
 #[cfg(test)]
 mod bdf_tests;
 mod bdf_verify;
 mod effect_sequence;
+mod mne;
 pub(crate) mod records;
 #[cfg(test)]
 mod records_tests;
@@ -161,6 +165,28 @@ pub async fn experiment_associate_bdf(
     )
     .await
 }
+#[tauri::command]
+pub async fn experiment_archive(
+    db: State<'_, crate::db::AppDb>,
+    run_id: String,
+    user_id: String,
+    bdf_files: Vec<String>,
+) -> Result<Value, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Protect against simultaneous requests from multiple views. Do not queue
+        // another full analysis or occupy the serial worker while Python runs.
+        static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = BUSY
+            .try_lock()
+            .map_err(|_| "已有实验正在归档，请稍后重试。")?;
+        let desktop = dirs::desktop_dir().ok_or("无法定位当前桌面。")?;
+        archive::run(&db, &desktop, &run_id, &user_id, bdf_files, mne::analyze)
+    })
+    .await
+    .map_err(|_| "本地归档任务中断，请核对输出目录。")?
+}
+
 #[tauri::command]
 pub async fn experiment_save_trial(
     service: State<'_, Service>,

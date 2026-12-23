@@ -114,6 +114,18 @@ export type BdfAudit = {
   expected: number;
   message: string;
 };
+export type ArchiveResult = {
+  run: ExperimentRun;
+  path: string;
+  bdfAudit: BdfAudit;
+  analysis: {
+    status: 'completed' | 'skipped' | 'failed';
+    message: string;
+    epochCount?: number;
+  };
+};
+export const archiveRun = (runId: string, userId: string, bdfFiles: string[]) =>
+  invoke<ArchiveResult>('experiment_archive', { runId, userId, bdfFiles });
 export const exportRun = (runId: string, path: string) =>
   invoke<{ path: string; bdfAudit?: BdfAudit }>('experiment_export', { runId, path });
 export const saveTrial = <T extends { trialId: string }>(runId: string, trial: T) =>

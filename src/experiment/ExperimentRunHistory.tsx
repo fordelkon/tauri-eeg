@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext';
 import { BdfAttachment } from './BdfAttachment';
 import { listRuns, type ExperimentRun } from './api';
 import { archivedSeries, canAssociateBdf, filterArchive } from './archiveView';
+import { clearArchiveJob, useArchiveBusy } from './archiveJobs';
 import SeriesReportButton from './SeriesReportButton';
 import RunLogActions from './RunLogActions';
 import { isTauriAvailable } from '../ui/tauriEnvironment';
@@ -49,7 +50,7 @@ function RunList({ userId }: { userId: string }) {
   const [acting, setActing] = useState(false);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(pageSize);
-  const busy = loading || acting;
+  const busy = useArchiveBusy() || loading || acting;
   const matches = useMemo(() => filterArchive(runs, query), [runs, query]);
 
   useEffect(() => {
@@ -147,6 +148,7 @@ function RunList({ userId }: { userId: string }) {
             setRuns((items) => items.map((item) => (item.runId === run.runId ? saved : item)))
           }
           onDeleted={() => {
+            clearArchiveJob(userId, run.runId);
             setNotice(`已删除实验记录：${run.runId}`);
             setRuns((items) => items.filter((item) => item.runId !== run.runId));
             if (runs.length === 1) setQuery('');

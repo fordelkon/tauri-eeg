@@ -7,7 +7,8 @@ import DialogActions from '@mui/material/DialogActions';
 import { open } from '@tauri-apps/plugin-dialog';
 import { useAuth } from '../auth/AuthContext';
 import { describeFriendlyError } from '../ui/friendlyError';
-import { associateBdf, listRuns, type ExperimentRun } from './api';
+import { associateBdf, listRuns, type ArchiveResult, type ExperimentRun } from './api';
+import { clearArchiveJob, startArchive, useArchiveBusy, useArchiveJob } from './archiveJobs';
 import { canAssociateBdf } from './archiveView';
 import RunLogActions from './RunLogActions';
 import { formatRunTimestamp } from '../pages/home/effectHistoryView';
@@ -26,8 +27,23 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
   const [selection, setSelection] = useState<string[]>([]);
   const [error, setError] = useState('');
   const titleId = useId();
+  const job = useArchiveJob(userId, run.runId);
+  const receipt = job?.state === 'finished' ? job.receipt : null;
+  const completed = run.mode === 'formal' && run.status === 'completed' && run.userId === userId;
+  useEffect(() => {
+    // Recover an association that completed while navigating to the history page.
+    if (!completed || !receipt) return;
+    const current = JSON.stringify(run.bdfFiles);
+    if (
+      current === JSON.stringify(receipt.previousFiles) &&
+      current !== JSON.stringify(receipt.savedFiles)
+    ) {
+      onSaved({ ...run, bdfFiles: receipt.savedFiles });
+    }
+  }, [completed, receipt, run, onSaved]);
   if (!canAssociateBdf(run) || run.userId !== userId) return null;
-  const busy = operation !== null || disabled;
+  const archiving = job?.state === 'pending';
+  const busy = operation !== null || disabled || archiving;
   const replacing = run.bdfFiles.length > 0;
   const planned = run.expectedRecordingName?.trim();
   const absolute = (p: string) => /^(?:[a-z]:[\\/]|\\\\|\/)/i.test(p);
@@ -35,6 +51,13 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
   const previousPath = run.bdfFiles.find(absolute) ?? expectedPath;
   const defaultPath = previousPath?.replace(/[^\\/]+$/, '');
   const files = run.bdfFiles.length ? run.bdfFiles : planned ? [planned] : [];
+
+  function archive(paths: string[]) {
+    if (busy || !completed) return;
+    setSelection([]);
+    setError('');
+    void startArchive(run, userId, paths);
+  }
 
   function movePart(index: number, offset: -1 | 1) {
     const next = [...selection];
@@ -65,6 +88,7 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
       if (saved.runId !== run.runId || saved.userId !== userId) {
         throw new Error('返回的记录与当前实验不符，请刷新后核对。');
       }
+      clearArchiveJob(userId, run.runId);
       onSaved(saved);
     } catch (failure) {
       setError(describeFriendlyError(failure, '关联 BDF'));
@@ -79,6 +103,9 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
         {replacing ? `已关联 BDF · ${run.bdfFiles.length} 个文件` : '关联 BDF 文件'}
       </h3>
       {!replacing && <p>先在 ActiView 停止保存。如有分卷，请一次选中全部文件。</p>}
+      {completed && (
+        <p>归档会核对标记、导出日志并在本机按 2 秒分窗。每次新建目录，保留原始 BDF 和已有结果。</p>
+      )}
       {files.length > 0 && (
         <ul className={styles.fileList}>
           {files.map((path) => (
@@ -97,10 +124,20 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
         </ul>
       )}
       <div className={styles.fileActions}>
-        {expectedPath && !replacing && (
+        {completed && (expectedPath || replacing || archiving) && (
           <button
             type="button"
             className={styles.primary}
+            disabled={busy}
+            onClick={() => archive(files)}
+          >
+            {archiving ? '归档中…' : '核验并归档'}
+          </button>
+        )}
+        {expectedPath && !replacing && (
+          <button
+            type="button"
+            className={completed ? styles.tool : styles.primary}
             disabled={busy}
             onClick={() => void attach('expected')}
           >
@@ -131,7 +168,8 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
             )}
             {replacing && (
               <p className={styles.warning}>
-                将替换原有的 {run.bdfFiles.length} 个文件关联，磁盘文件会保留。
+                确认后将替换原有的 {run.bdfFiles.length} 个文件关联，磁盘文件会保留。
+                {completed && '选择「核验并归档」时，仅在标记核对通过后替换关联。'}
               </p>
             )}
             <p>
@@ -166,15 +204,35 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
               ))}
             </ol>
           </DialogContent>
-          <DialogActions>
+          <DialogActions className={styles.reviewActions}>
             <Button autoFocus onClick={() => setSelection([])}>
               取消
             </Button>
-            <Button variant="contained" disabled={busy} onClick={() => void attach('manual')}>
+            <Button
+              variant={completed ? 'outlined' : 'contained'}
+              disabled={busy}
+              onClick={() => void attach('manual')}
+            >
               {replacing ? '确认替换关联' : '核验并关联'}
             </Button>
+            {completed && (
+              <Button variant="contained" disabled={busy} onClick={() => archive(selection)}>
+                核验并归档
+              </Button>
+            )}
           </DialogActions>
         </Dialog>
+      )}
+      {archiving && (
+        <p role="status">
+          正在核对 BDF 并生成本地分析结果，请勿关闭应用。可在本窗口的实验记录中查看结果。
+        </p>
+      )}
+      {completed && receipt && <ArchiveReceipt {...receipt} />}
+      {completed && job?.state === 'failed' && (
+        <p role="alert" className={styles.error}>
+          {job.error}
+        </p>
       )}
       {error && (
         <p role="alert" className={styles.error}>
@@ -182,6 +240,32 @@ export function BdfAttachment({ run, userId, onSaved, disabled, onBusyChange }: 
         </p>
       )}
     </section>
+  );
+}
+
+function ArchiveReceipt({ path, bdfAudit, analysis }: Omit<ArchiveResult, 'run'>) {
+  const done = bdfAudit.matched && analysis.status === 'completed';
+  const analysisLabel = done
+    ? 'MNE 分窗完成'
+    : analysis.status === 'failed'
+      ? 'MNE 分窗失败'
+      : '已跳过 MNE 分窗';
+  return (
+    <div className={styles.exportSummary} role={done ? 'status' : 'alert'}>
+      <p>
+        归档目录 <code>{path}</code>
+      </p>
+      <p className={bdfAudit.matched ? styles.notice : styles.warning}>
+        <strong>BDF 标记{bdfAudit.matched ? '核对一致' : '需人工核对'}</strong>
+        {' · '}实际 {bdfAudit.observed} / 预期 {bdfAudit.expected}
+        <span>{bdfAudit.message}</span>
+      </p>
+      <p className={done ? styles.notice : styles.warning}>
+        <strong>{analysisLabel}</strong>
+        {done && analysis.epochCount !== undefined && ` · ${analysis.epochCount} 个窗口`}
+        <span>{analysis.message}</span>
+      </p>
+    </div>
   );
 }
 
@@ -197,7 +281,8 @@ function ResultArchive({ runId, userId }: { runId: string; userId: string }) {
   const [run, setRun] = useState<ExperimentRun | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [acting, setBusy] = useState(false);
+  const busy = useArchiveBusy() || acting;
   useEffect(() => {
     let current = true;
     setError('');

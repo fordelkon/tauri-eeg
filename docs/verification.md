@@ -18,6 +18,15 @@
 
 复验已有正式运行时，可将 `BDF_RUN_MANIFEST` 指向授权的 `manifest.json`，`BDF_AUDIT_OUT` 指向尚不存在的新目录。运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib experiment::bdf_tests::local_run_audit -- --ignored`，只读核对该清单关联的 BDF。确认报告匹配且没有跳过跨卷区间，再按 [MNE 切段说明](biosemi-mne-segmentation.md#从导出文件到-mne)复核各卷、通道、完整窗和尾段。测试清单和导出文件包含实验数据，保留在仓库外。
 
+### 一键核验并归档
+
+1. 用 `cargo test --manifest-path src-tauri/Cargo.toml --lib` 检查五种任务的路径预留与版本、账号归属、异常标记、跨卷区间和分析失败后的留存。
+2. 在[本机分析环境](biosemi-operation.md#本机分析环境)准备好后运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib experiment::archive_tests::embedded_mne_writes_real_epochs_from_a_desktop_export -- --ignored`。该测试从合成 BDF 和内存数据库开始，调用实际内嵌脚本，检查注释、窗口、索引与统计。
+3. 复验已授权的数据时，将环境变量 `BDF_CHECK_EXPORT` 指向含核对报告和两张 BDF 表的目录，运行 `cargo test --manifest-path src-tauri/Cargo.toml --lib experiment::mne::tests::replay_local_export -- --ignored --nocapture`。测试只复制三份核对文件到临时目录，读取报告中指定的原始 BDF，核对窗口总数后清理临时目录。
+4. `tests/experiment-archive-ui-smoke.cjs` 使用模拟 IPC，覆盖结果页一键归档、历史记录、排序、重复点击保护、标记不符与环境失败。桌面端另用已停止保存的测试记录，核对页面回执、实际目录和每个窗口的原始位置。重复归档应产生新版本，手动导出不启动 MNE。
+
+### 多素材准备与播放
+
 为核对发布页面，可在构建后执行 `pnpm exec vite preview --port 1421`，并在另一终端运行 `node tests/biosemi-ui-smoke.cjs --release`。脚本使用 Edge 和模拟设备，检查旧排练偏好、正式录制前置条件及首次单题自评。用 `cargo test --manifest-path src-tauri/Cargo.toml --lib --features tauri/custom-protocol` 核对发布协议的后端限制。
 
 多素材准备使用 `node tests/effect-sequence-preparation-smoke.cjs`，以 `SEQUENCE_PREP_URL` 指向开发服务。该脚本模拟媒体元数据，覆盖素材不足、排程、重验、确认失效和跨轮准备。
