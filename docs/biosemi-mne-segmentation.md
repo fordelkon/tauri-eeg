@@ -6,7 +6,7 @@
 
 ## 按 Session 使用多个归档
 
-在单轮核验和分窗完成后，点击「生成 Session 汇总」。`summary/eeg_windows_index.tsv` 将每个合格窗口指回原始归档。先用 `run_id` 与 `repeated_measures.csv` 对应，再用 `file_index`、`epoch_index` 定位该卷内的窗口。`start_sample` 和 `stop_sample_exclusive` 采用左闭右开区间，分卷后不能直接相加。汇总不会合并不同访视的采样时间轴。详见[访视汇总](eeg-data-guide.md#3-汇总一个-session)。
+在单轮核验和分窗完成后，点击「生成 Session 汇总」。`summary/eeg_windows_index.tsv` 将通过归档检查的运行中已保存的窗口指回原始归档。先用 `run_id` 与 `repeated_measures.csv` 对应，再用 `file_index`、`epoch_index` 定位该卷内的窗口。`start_sample` 和 `stop_sample_exclusive` 采用左闭右开区间，分卷后不能直接相加。汇总不会合并不同访视的采样时间轴。详见[访视汇总](eeg-data-guide.md#3-汇总一个-session)和[质控后可用时长](eeg-data-guide.md#53-怎样确定最终可用时长)。
 
 ## 应该保留和打开哪些文件
 
@@ -16,7 +16,8 @@
 | 核对某一轮实际收到了哪些 Trigger | `bdf_audit.json`、`bdf_events.tsv` | 文件路径和卷序、核对结果、码值、采样点和脉宽 |
 | 取出某段完整音乐或视频 | `bdf_windows.tsv` 和对应的 BDF | TSV 每行给出条件、素材和起止样本，脑电波形从 BDF 读取 |
 | 查软件时序、试次或自评 | `manifest.json`、`events.tsv`、`trials.json` | 应用记录的事件、上下文和量表信息，含不发送硬件码的事件 |
-| 在 MNE 中重复使用已分好的窗口 | `part-01-epo.fif` 和 `epochs.tsv` | 选定 EEG 通道的等长窗口及每窗对应的原始位置、素材和试次 |
+| 读取已分好的波形、按阶段计算频谱 | `part-01-epo.fif` | 选定 EEG 通道的等长窗口、采样率、窗起点和阶段类别，可独立读取 |
+| 把窗口对应到素材、试次和评分 | `epochs.tsv`、`manifest.json` 或评分汇总表 | 用卷号与卷内窗序号定位，再按运行编号关联 |
 | 查看各阶段持续时间 | `part-01-annot.fif` | 注释的起点、时长和名称，文件中没有 EEG 波形 |
 
 归档时保留原始 BDF 和整份实验日志导出目录。FIF 可以用相同的输入、脚本版本和窗长重新生成。**不要用分窗 FIF 替代 BDF 备份**，它没有完整的 Status、辅助通道、量表期间的波形和各段不足一窗的尾部。若已手工编辑注释或剔除坏段，还要单独保存这些修改。一键结果保存在[桌面 EEG数据集 下的 derivatives 目录](biosemi-operation.md#归档目录和异常处理)。
@@ -132,20 +133,30 @@ uv run tools/eeg/segment.py $export
 | `epochs.tsv` | 按 `file_index` 和卷内从 0 开始的 `epoch_index` 对应 FIF，记录半开区间、轮次、素材、试次和质量信息 |
 | `summary.json` | 逐卷检查 EEG 与排除通道列表、脉宽、最短回零间隔、每段完整窗数、不足一窗的尾部样本数和 MNE 排除的窗数 |
 
-在结果目录中读取第一卷。若该卷没有完整窗，仍可查看注释和 `summary.json`。
+在 `mne/` 结果目录中读取第一卷。以下两种文件可以分别读取。示例按阶段统计实际保存时长，不需要打开 BDF。
 
 ```python
 from pathlib import Path
 
 import mne
 
-annotations = mne.read_annotations("part-01-annot.fif")
-print(annotations)
+if Path("part-01-annot.fif").is_file():
+    annotations = mne.read_annotations("part-01-annot.fif")
+    for a in annotations:
+        print(a["description"], a["onset"], a["duration"])
+
 if Path("part-01-epo.fif").is_file():
     epochs = mne.read_epochs("part-01-epo.fif", preload=False)
+    fs = epochs.info["sfreq"]
+    print(fs, epochs.ch_names, epochs.event_id)
     for label in epochs.event_id:
-        print(label, len(epochs[label]))
+        data = epochs[label].get_data()  # 窗口 × 通道 × 采样点，EEG 默认单位为 V
+        print(label, data.shape, data.shape[0] * data.shape[2] / fs, "秒")
 ```
+
+例如 `music_regulation` 输出 `(29, 64, 4096)`，采样率为 2048 Hz，代表 58 秒音乐窗。注释可以长于 58 秒。若要定位第一个音乐窗，先在 `epochs.tsv` 筛选该卷和该阶段，取对应的 `epoch_index`。它指向未按阶段筛选的原始 `epochs`，不能直接当作 `epochs["music_regulation"]` 内的序号。
+
+项目为分窗单独定义了[类别编号](../tools/eeg/segment.py)。`induction` 为 1，`music_regulation` 为 2，`video_regulation` 为 3，`natural_recovery` 为 4。编号 2 在分窗里表示音乐，在原始 Trigger 表里表示焦虑诱发开始。按阶段名称选窗，按 `target_emotion` 查目标情绪。其他范式的 `baseline_rest` 和 `post_rest` 分别为 5 和 6。
 
 ### 窗口的含义和限制
 
