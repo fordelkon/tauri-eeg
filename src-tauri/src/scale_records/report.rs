@@ -13,6 +13,10 @@ pub(crate) fn csv_field(value: &str) -> String {
 
 pub(crate) const CSV_BOM: &str = "\u{FEFF}";
 
+pub(crate) fn session_cell(session: Option<u16>) -> String {
+    session.map(|id| format!("ses-{id:02}")).unwrap_or_default()
+}
+
 // Both wide CSV formats keep the legacy column order. Unmeasured changes
 // must stay blank since zero means a measured score did not change.
 pub(crate) fn emotion_columns(changes: &[EmotionChange]) -> [Option<&EmotionChange>; 3] {
@@ -20,7 +24,7 @@ pub(crate) fn emotion_columns(changes: &[EmotionChange]) -> [Option<&EmotionChan
 }
 
 pub fn build_batch_effect_report_csv(entries: &[EffectHistoryEntry]) -> String {
-    let mut header = "subject_id,emotion,condition,duration_minutes,regulation_skipped,run_id,baseline_created_at,post_created_at,exported_at,method,scale_id".to_string();
+    let mut header = "subject_id,session,emotion,condition,duration_minutes,regulation_skipped,run_id,baseline_created_at,post_created_at,exported_at,method,scale_id".to_string();
     for (dimension, _) in DEQ_ITEMS {
         header.push_str(&format!(
             ",{dimension}_induction_change,{dimension}_condition_change"
@@ -31,6 +35,7 @@ pub fn build_batch_effect_report_csv(entries: &[EffectHistoryEntry]) -> String {
     for entry in entries {
         let mut fields = vec![
             csv_field(&entry.subject_id),
+            session_cell(entry.session),
             csv_field(entry.emotion.as_deref().unwrap_or_default()),
             csv_field(entry.condition.as_deref().unwrap_or_default()),
             entry
@@ -72,11 +77,13 @@ pub fn export_evaluation(
     let changes = super::effect_scores(first, baseline, post)?.emotion_changes;
     let exported_at = chrono::Utc::now().to_rfc3339();
     if csv {
-        let mut lines = vec!["subject_id,scale_id,emotion,condition,duration_minutes,regulation_skipped,dimension,pre_induction,baseline,post,induction_change,condition_change,pre_induction_record_id,baseline_record_id,post_record_id,pre_induction_created_at,baseline_created_at,post_created_at,exported_at,method".to_string()];
+        let mut lines = vec!["subject_id,session,run_id,scale_id,emotion,condition,duration_minutes,regulation_skipped,dimension,pre_induction,baseline,post,induction_change,condition_change,pre_induction_record_id,baseline_record_id,post_record_id,pre_induction_created_at,baseline_created_at,post_created_at,exported_at,method".to_string()];
         for change in changes {
             lines.push(
                 [
                     csv_field(post.subject_id.as_deref().unwrap_or("")),
+                    session_cell(linked.session),
+                    csv_field(&linked.run_id),
                     post.scale_id.clone(),
                     csv_field(post.emotion.as_deref().unwrap_or("")),
                     csv_field(post.condition.as_deref().unwrap_or("")),
@@ -114,6 +121,7 @@ pub fn export_evaluation(
         "scaleId":post.scale_id, "subjectId":post.subject_id, "emotion":post.emotion, "condition":post.condition,
         "durationMinutes":post.duration_minutes, "regulationSkipped":post.regulation_skipped,
         "hardwareTest":linked.hardware_test, "method":linked.method,
+        "session":linked.session, "runId":linked.run_id,
         "preInductionRecordId":first.id, "baselineRecordId":baseline.id, "postRecordId":post.id,
         "preInductionCreatedAt":first.created_at,"baselineCreatedAt":baseline.created_at,"postCreatedAt":post.created_at,
         "preInductionRawAnswers":first.raw_answers.value()?,"baselineRawAnswers":baseline.raw_answers.value()?,

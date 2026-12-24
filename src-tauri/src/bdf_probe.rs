@@ -1,6 +1,6 @@
 //! Advisory read-only check of the current reservation. ActiView may buffer
 //! writes or lock the file, and no on-disk snapshot proves ongoing recording.
-use crate::db::AppDb;
+use crate::{bdf_destination::ReservationInput, db::AppDb, experiment::StartInput};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::{
@@ -27,32 +27,64 @@ fn authorize(
     user: &str,
     subject: &str,
     path: &str,
-    task: Option<&str>,
+    plan: Option<(&str, u16)>,
 ) -> Result<bool, String> {
+    let (task, session) = plan.unzip();
     let found: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM bdf_reservations
-         WHERE user_id=?1 AND subject_id=?2 AND path=?3 AND (?4 IS NULL OR task=?4))",
-            params![user, subject, path, task],
+         WHERE user_id=?1 AND subject_id=?2 AND path=?3
+           AND (?4 IS NULL OR (task=?4 AND session=?5)))",
+            params![user, subject, path, task, session],
             |row| row.get(0),
         )
         .map_err(|_| "无法查询本次 BDF 预留记录。")?;
     Ok(found)
 }
 
+/// An aborted recording owns its original path too. The worker repeats this
+/// check in the same write transaction that persists the new run.
+pub(crate) fn require_unused_path(conn: &Connection, path: &str) -> Result<(), String> {
+    let used: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM experiment_runs
+             WHERE json_extract(data,'$.mode')='formal'
+               AND (replace(json_extract(data,'$.expectedRecordingName'),char(92),'/')=?1 COLLATE NOCASE
+                    OR EXISTS(SELECT 1 FROM json_each(data,'$.bdfFiles')
+                              WHERE replace(value,char(92),'/')=?1 COLLATE NOCASE)))",
+            [path.replace('\\', "/")],
+            |row| row.get(0),
+        )
+        .map_err(|_| "无法核对 BDF 路径使用记录。")?;
+    if used {
+        return Err("该 BDF 路径已用于其他实验，请为本轮重新预留路径。".into());
+    }
+    Ok(())
+}
+
 // This guard only runs on new formal starts, not when opening older records.
 pub(crate) fn require_recording(
     db: &AppDb,
     desktop: &Path,
-    user: &str,
-    subject: &str,
-    path: &str,
-    task: &str,
+    plan: &StartInput,
     remote: bool,
 ) -> Result<(), String> {
-    if !db.with_conn(|conn| authorize(conn, user, subject, path, Some(task)))? {
-        return Err("BDF 预留与本轮设置不符，请返回实验设置重新预留。".into());
-    }
+    let input = ReservationInput::from(plan);
+    let task = input.reservation_key()?;
+    let session = input.session_number()?;
+    let path = plan.expected_recording_name.as_deref().unwrap_or_default();
+    db.with_conn(|conn| {
+        if !authorize(
+            conn,
+            &plan.user_id,
+            &plan.subject_id,
+            path,
+            Some((&task, session)),
+        )? {
+            return Err("BDF 预留与本轮被试、访视或实验设置不符，请重新预留。".into());
+        }
+        require_unused_path(conn, path)
+    })?;
     match inspect(desktop, Path::new(path)) {
         Probe::Missing if remote => Ok(()),
         Probe::Missing => {
@@ -173,15 +205,41 @@ mod tests {
     fn requires_exact_reservation_before_probing() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(
-            "CREATE TABLE bdf_reservations(user_id, subject_id, path, task);
-            INSERT INTO bdf_reservations VALUES ('u','sub-01','x.bdf','effectvideo_acq-anxiety')",
+            "CREATE TABLE bdf_reservations(user_id, subject_id, path, task, session);
+            INSERT INTO bdf_reservations VALUES ('u','sub-01','x.bdf','effectvideo_acq-anxiety',2)",
         )
         .unwrap();
         assert!(authorize(&db, "u", "sub-01", "x.bdf", None).unwrap());
         assert!(!authorize(&db, "other", "sub-01", "x.bdf", None).unwrap());
         assert!(!authorize(&db, "u", "sub-001", "x.bdf", None).unwrap());
         assert!(!authorize(&db, "u", "sub-01", "other.bdf", None).unwrap());
-        assert!(!authorize(&db, "u", "sub-01", "x.bdf", Some("effectvideo_acq-fear")).unwrap());
+        let matches =
+            |task, session| authorize(&db, "u", "sub-01", "x.bdf", Some((task, session))).unwrap();
+        assert!(matches("effectvideo_acq-anxiety", 2));
+        assert!(!matches("effectvideo_acq-fear", 2));
+        assert!(!matches("effectvideo_acq-anxiety", 1));
+    }
+
+    #[test]
+    fn aborted_and_manually_linked_formal_files_cannot_be_reused() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE experiment_runs(data TEXT)")
+            .unwrap();
+        for (mode, path) in [("formal", "C:/run.bdf"), ("rehearsal", "C:/practice.bdf")] {
+            let data = serde_json::json!({
+                "status":"aborted", "mode":mode, "expectedRecordingName":path,
+                "bdfFiles":["C:/moved.bdf"]
+            });
+            db.execute(
+                "INSERT INTO experiment_runs VALUES (?1)",
+                [data.to_string()],
+            )
+            .unwrap();
+        }
+        assert!(require_unused_path(&db, r"C:\RUN.BDF").is_err());
+        assert!(require_unused_path(&db, "C:/moved.bdf").is_err());
+        assert!(require_unused_path(&db, "C:/new.bdf").is_ok());
+        assert!(require_unused_path(&db, "C:/practice.bdf").is_ok());
     }
 
     #[test]
@@ -191,40 +249,37 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("test.bdf");
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE bdf_reservations(user_id, subject_id, path, task)")
-            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE bdf_reservations(user_id, subject_id, path, task, session);
+                           CREATE TABLE experiment_runs(data TEXT)",
+        )
+        .unwrap();
         let name = path.to_str().unwrap();
         conn.execute(
-            "INSERT INTO bdf_reservations VALUES ('u','sub-01',?1,'effectvideo_acq-anxiety')",
+            "INSERT INTO bdf_reservations VALUES ('u','sub-01',?1,'effectvideo_acq-anxiety',2)",
             [name],
         )
         .unwrap();
         let db = AppDb {
             conn: std::sync::Arc::new(std::sync::Mutex::new(conn)),
         };
-        let check = |remote| {
-            require_recording(
-                &db,
-                &desktop,
-                "u",
-                "sub-01",
-                name,
-                "effectvideo_acq-anxiety",
-                remote,
-            )
-        };
+        let plan: StartInput = serde_json::from_value(serde_json::json!({
+            "userId":"u", "subjectId":"sub-01", "session":2, "kind":"effect_evaluation",
+            "emotion":"anxiety", "condition":"regulation", "method":"video", "mode":"formal",
+            "externalRecordingConfirmed":true, "expectedRecordingName":name
+        }))
+        .unwrap();
+        let check = |remote| require_recording(&db, &desktop, &plan, remote);
         assert!(check(false).is_err());
         assert!(check(true).is_ok());
-        assert!(require_recording(
-            &db,
-            &desktop,
-            "u",
-            "sub-01",
-            name,
-            "effectvideo_acq-anxietytest",
-            true
-        )
-        .is_err());
+        for session in [None, Some(0), Some(1), Some(1000)] {
+            let mut wrong = plan.clone();
+            wrong.session = session;
+            assert!(require_recording(&db, &desktop, &wrong, true).is_err());
+        }
+        let mut wrong = plan.clone();
+        wrong.hardware_test = true;
+        assert!(require_recording(&db, &desktop, &wrong, true).is_err());
         assert_eq!(inspect(&desktop, &desktop.join("test.bdf")), Probe::Invalid);
         assert_eq!(inspect(&desktop, &dir.join("../test.bdf")), Probe::Invalid);
         assert_eq!(inspect(&desktop, &dir.join("test.txt")), Probe::Invalid);

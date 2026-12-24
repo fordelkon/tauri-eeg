@@ -20,6 +20,7 @@ export type EffectPreparationDraft = Pick<
   | 'condition'
   | 'emotion'
   | 'durationMinutes'
+  | 'session'
   | 'hardwareTest'
   | 'musicId'
   | 'preparedBy'
@@ -77,6 +78,7 @@ export function reviseSingleHandoff(
         serializeFlowState({
           ...createEffectEvaluationFlowState(),
           subjectId,
+          session: draft.session ?? 1,
           hardwareTest: draft.hardwareTest,
           musicId: draft.musicId,
           preparedBy: draft.preparedBy,
@@ -126,6 +128,7 @@ export function prepareEffectHandoff(
   if (existing?.sequence && existing.step === 1 && !existing.runId && existing.sequence.round > 1) {
     if (
       existing.runMode !== mode ||
+      (existing.session ?? 1) !== (draft.session ?? 1) ||
       Boolean(existing.hardwareTest) !== Boolean(draft.hardwareTest) ||
       existing.subjectId !== subjectId.trim() ||
       existing.emotion !== emotion ||
@@ -140,6 +143,7 @@ export function prepareEffectHandoff(
     ...createEffectEvaluationFlowState(),
     step: 1,
     subjectId: subjectId.trim(),
+    session: draft.session ?? 1,
     hardwareTest: draft.hardwareTest,
     musicId: draft.musicId,
     preparedBy: draft.preparedBy,

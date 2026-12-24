@@ -50,6 +50,7 @@ pub fn now() -> String {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartInput {
+    pub session: Option<u16>,
     #[serde(default)]
     pub hardware_test: bool,
     pub user_id: String,

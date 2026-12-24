@@ -8,6 +8,7 @@ const run = {
   runId: '00000000-0000-4000-8000-000000000073',
   userId,
   subjectId: 'sub-001',
+  session: 2,
   kind: 'effect_evaluation',
   mode: 'formal',
   status: 'completed',
@@ -42,6 +43,9 @@ async function main() {
       window.__TAURI_INTERNALS__ = {
         invoke: async (command, args) => {
           switch (command) {
+            case 'experiment_session_summary':
+              window.summaryScope = args;
+              return {path:'C:/preview/ses-02/summary', total:10, included:9, windows:603,completeEmotions:3};
             case 'experiment_list': {
               window.archiveReads++;
               if (args.userId !== record.userId) throw new Error('账号不符');
@@ -123,7 +127,10 @@ async function main() {
     );
     const header = page.locator('summary').filter({ hasText: '导出日志' }).first();
     await header.focus();
-    assert.equal(await page.evaluate(() => window.archiveReads), 0);
+    // The formal preparation matrix reads one snapshot before the history opens.
+    const progressReads = await page.getByRole('region', {name:'Session 访视'}).count();
+    if (progressReads) await page.getByRole('table',{name:/条件进度/}).waitFor();
+    assert.equal(await page.evaluate(() => window.archiveReads), progressReads);
     await page.keyboard.press('Enter');
     const row = page
       .locator('summary')
@@ -134,7 +141,18 @@ async function main() {
       return header && header.getBoundingClientRect().bottom <= innerHeight;
     });
     const records = page.getByRole('region', { name: '实验记录' });
-    assert.equal(await page.evaluate(() => window.archiveReads), 1);
+    assert.equal(await page.evaluate(() => window.archiveReads), progressReads + 1);
+    const summary = records.getByRole('region',{name:'Session 汇总'});
+    const chooser = summary.getByLabel('汇总被试与 Session');
+    assert.equal(await chooser.locator('option:checked').innerText(),'sub-001 · ses-02');
+    await summary.getByRole('button',{name:'生成 Session 汇总'}).click();
+    await summary.getByText(/纳入 9 次/).waitFor();
+    await summary.getByText(/quality_control.csv/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.summaryScope),{userId,subjectId:'sub-001',session:2});
+    for(const width of [390,800,1366]){
+      await page.setViewportSize({width,height:800});
+      assert(await summary.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
     const search = records.getByRole('searchbox');
     assert.equal(await records.locator('time').count(), 20);
     assert.equal(await records.locator('[aria-label="BDF 归档"]').count(), 0);
@@ -267,6 +285,7 @@ async function main() {
           version: 7,
           step: 5,
           preparedBy: record.userId,
+          session:record.session,
           hardwareTest: true,
           subjectId: 'sub-01',
           runId: record.runId,
@@ -324,6 +343,7 @@ async function main() {
       const area = page.getByRole('region', { name: 'BDF 归档' });
       assert(await area.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
     }
+    const saved=await page.evaluate(()=>sessionStorage.getItem('effectEvaluation.flowState.v1'));
     await page.getByRole('button',{name:'同一被试下一条件'}).click();
     await page.waitForURL('**/experiment-settings');
     assert.equal(await page.getByLabel('被试 ID',{exact:true}).inputValue(),'sub-01');
@@ -334,9 +354,16 @@ async function main() {
     assert.equal(next.step,0);
     assert.equal(next.durationMinutes,1);
     assert.equal(next.hardwareTest,true);
+    assert.equal(next.session,2);
     assert.equal(await page.evaluate(()=>JSON.parse(sessionStorage.getItem('biosemi.experimentPreferences.v1')).externalRecordingConfirmed),false);
     await page.getByRole('button',{name:'使用账号编号 sub-001'}).click();
     assert.equal(await page.getByLabel('被试 ID',{exact:true}).inputValue(),'sub-001');
+    await page.evaluate(data=>sessionStorage.setItem('effectEvaluation.flowState.v1',data),saved);
+    await page.goto(new URL('/effect-evaluation',page.url()).href);
+    await page.getByRole('button',{name:'同一被试下一 Session'}).click();
+    await page.waitForURL('**/experiment-settings');
+    assert.equal(await page.getByLabel('访视编号',{exact:true}).inputValue(),'3');
+    assert.equal(await page.getByLabel('被试 ID',{exact:true}).inputValue(),'sub-01');
     console.log(
       'Verified archive reads, BDF review, locks, one-click analysis and error recovery from history and results.',
     );

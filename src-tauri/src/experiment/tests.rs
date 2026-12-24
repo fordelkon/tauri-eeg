@@ -10,6 +10,7 @@ fn setup() -> (Arc<Mutex<Connection>>, Service) {
 }
 fn input(mode: &str) -> StartInput {
     StartInput {
+        session: Some(1),
         hardware_test: false,
         user_id: "operator".into(),
         subject_id: "subject".into(),

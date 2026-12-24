@@ -37,6 +37,7 @@ const EVENT_LOG_STATUS_VALUES: EffectEventLogStatus[] = [
 const FLOW_STATE_VERSION = 7;
 
 export type EffectEvaluationFlowState = {
+  session?: number;
   hardwareTest?: boolean;
   musicId?: string;
   preparedBy?: string;
@@ -67,6 +68,7 @@ export function createEffectEvaluationFlowState(): EffectEvaluationFlowState {
     version: FLOW_STATE_VERSION,
     step: 0,
     subjectId: '',
+    session: 1,
     emotion: 'anxiety',
     method: 'music',
     condition: 'natural_recovery',
@@ -113,6 +115,7 @@ export function nextConditionDraft(
     hardwareTest,
     runMode: mode,
     preparedBy: userId,
+    session: previous.session ?? 1,
   };
 }
 
@@ -186,6 +189,9 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   }
 
   const { sequence, sequencePending } = candidate;
+  const session = candidate.session ?? 1;
+  if (typeof session !== 'number' || !Number.isInteger(session) || session < 1 || session > 999)
+    return null;
   if (
     candidate.hardwareTest !== undefined &&
     (typeof candidate.hardwareTest !== 'boolean' ||
@@ -277,6 +283,7 @@ export function parseFlowState(raw: string | null | undefined): EffectEvaluation
   return {
     version: FLOW_STATE_VERSION,
     step: step as EffectFlowStep,
+    session,
     ...(candidate.hardwareTest ? { hardwareTest: true } : {}),
     ...(candidate.preparedBy ? { preparedBy: candidate.preparedBy } : {}),
     ...(candidate.musicId ? { musicId: candidate.musicId } : {}),

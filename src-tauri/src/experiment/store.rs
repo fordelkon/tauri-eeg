@@ -9,6 +9,7 @@ pub fn init(conn: &Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS experiment_trials (trial_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS experiment_scales (record_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, measurement_time TEXT NOT NULL);")
         .map_err(|e| e.to_string())?;
+    super::session_index::init(conn)?;
     // A pending write cannot be recovered by resending a pulse.
     for mut event in all::<Event>(conn, "SELECT data FROM experiment_events", None)? {
         if event.result == "pending" {
@@ -31,6 +32,25 @@ pub fn json<T: Serialize>(value: &T) -> Result<String, String> {
 pub fn save_run(conn: &Connection, run: &Run) -> Result<(), String> {
     conn.execute("INSERT INTO experiment_runs VALUES (?1,?2,?3,?4) ON CONFLICT(run_id) DO UPDATE SET status=excluded.status,data=excluded.data",params![run.run_id,run.input.user_id,run.status,json(run)?]).map_err(|e|e.to_string())?;
     Ok(())
+}
+
+// Claim the path under the same write lock as the new run, before run_start.
+pub fn insert_run(conn: &mut Connection, run: &Run) -> Result<(), String> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    if run.input.mode == "formal" {
+        if let Some(path) = run
+            .input
+            .expected_recording_name
+            .as_deref()
+            .filter(|p| !p.is_empty())
+        {
+            crate::bdf_probe::require_unused_path(&tx, path)?;
+        }
+    }
+    save_run(&tx, run)?;
+    tx.commit().map_err(|e| e.to_string())
 }
 pub fn run(conn: &Connection, id: &str) -> Result<Run, String> {
     conn.query_row(

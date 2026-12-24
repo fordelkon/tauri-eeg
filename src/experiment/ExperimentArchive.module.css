@@ -26,6 +26,20 @@
 .listHeader h2 {
   color: #625e58;
 }
+.listHeader .sessionFilter {
+  min-width: 132px;
+  min-height: var(--button-height-sm);
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+.listHeader .sessionFilter + .search {
+  margin-left: 0;
+}
+.identity .visit {
+  font-size: var(--text-sm);
+  color: var(--ink-cool);
+  font-variant-numeric: tabular-nums;
+}
 .listHeader .search {
   margin-left: auto;
   min-width: 0;

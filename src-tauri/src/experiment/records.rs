@@ -311,6 +311,8 @@ pub fn delete(conn: &Connection, run_id: &str, user_id: Option<&str>) -> Result<
     )
     .map_err(|e| e.to_string())?;
 
+    conn.execute("DELETE FROM experiment_archives WHERE run_id=?1", [run_id])
+        .map_err(|e| e.to_string())?;
     conn.execute(
         "DELETE FROM experiment_runs WHERE run_id = ?1",
         params![run_id],

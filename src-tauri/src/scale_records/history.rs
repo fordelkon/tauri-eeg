@@ -11,6 +11,7 @@ pub struct EffectHistoryEntry {
     pub emotion_changes: Vec<EmotionChange>,
     pub pre_induction_record_id: String,
     pub experiment_run_id: String,
+    pub session: Option<u16>,
     pub subject_id: String,
     pub baseline_record_id: String,
     pub post_record_id: String,
@@ -31,11 +32,9 @@ pub fn build_effect_history(records: &[LinkedMeasurement]) -> Vec<EffectHistoryE
         .iter()
         .filter(|r| !r.hardware_test && EFFECT_SCALES.contains(&r.record.scale_id.as_str()))
     {
-        if let Some(run) = item.record.experiment_run_id.as_deref() {
-            runs.entry(run)
-                .or_default()
-                .insert(&item.record.phase, item);
-        }
+        runs.entry(&item.run_id)
+            .or_default()
+            .insert(&item.record.phase, item);
     }
     let mut entries: Vec<_> = runs
         .into_iter()
@@ -47,6 +46,7 @@ pub fn build_effect_history(records: &[LinkedMeasurement]) -> Vec<EffectHistoryE
             Some(EffectHistoryEntry {
                 emotion_changes: effect_scores(first, baseline, post).ok()?.emotion_changes,
                 experiment_run_id: run.to_owned(),
+                session: last.session,
                 subject_id: post.subject_id.clone()?,
                 pre_induction_record_id: first.id.clone(),
                 baseline_record_id: baseline.id.clone(),
@@ -64,23 +64,4 @@ pub fn build_effect_history(records: &[LinkedMeasurement]) -> Vec<EffectHistoryE
         .collect();
     entries.sort_by(|a, b| a.post_created_at.cmp(&b.post_created_at));
     entries
-}
-
-/// Input history is ordered by completion time.
-pub fn latest_entry_per_subject_emotion_condition(
-    entries: &[EffectHistoryEntry],
-) -> Vec<EffectHistoryEntry> {
-    let mut latest = BTreeMap::new();
-    for entry in entries {
-        latest.insert(
-            (
-                &entry.subject_id,
-                &entry.emotion,
-                &entry.condition,
-                &entry.method,
-            ),
-            entry.clone(),
-        );
-    }
-    latest.into_values().collect()
 }

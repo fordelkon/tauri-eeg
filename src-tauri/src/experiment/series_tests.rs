@@ -75,7 +75,7 @@ fn verify_target_report(scale_id: &str) {
         row.ends_with(&format!(",2,2,{scale_id},,,,,,1,6,2,5,-4,,,,,")),
         "{row}"
     );
-    let records = scale_records::completed_effect_records(&conn).unwrap();
+    let records = scale_records::completed_effect_records(&conn, "operator").unwrap();
     let history = scale_records::build_effect_history(&records);
     assert_eq!(history[0].emotion_changes[0].dimension, "sadness");
     let batch = scale_records::build_batch_effect_report_csv(&history);
@@ -107,12 +107,12 @@ fn series_csv_keeps_each_full_formal_round_in_numeric_order() {
     assert_eq!(serde_json::to_value(result).unwrap()["exportedRounds"], 2);
     let lines: Vec<_> = csv.lines().collect();
     assert_eq!(lines.len(), 3);
-    assert!(lines[0].starts_with("\u{feff}series_id,round,rounds,run_id,subject_id,emotion,condition,method,duration_minutes,induction_count,regulation_count"));
+    assert!(lines[0].starts_with("\u{feff}series_id,round,rounds,run_id,subject_id,session,emotion,condition,method,duration_minutes,induction_count,regulation_count"));
     for dimension in ["anxiety", "sadness", "fear"] {
         assert!(lines[0].contains(&format!("{dimension}_t0,{dimension}_t1,{dimension}_t2,{dimension}_induction_change,{dimension}_condition_change")));
     }
     assert!(lines[1].starts_with(&format!(
-        "series-A,1,3,{},\"'=formula,subject\",anxiety,regulation,music,5,2,2,",
+        "series-A,1,3,{},\"'=formula,subject\",ses-01,anxiety,regulation,music,5,2,2,",
         first.run_id
     )));
     assert!(lines[2].starts_with(&format!("series-A,2,3,{},", second.run_id)));
@@ -208,11 +208,11 @@ fn old_exports_do_not_introduce_an_exported_round_count() {
     for (name, req) in [
         (
             "single.json",
-            json!({"kind":"single","baselineRecordId":link("baseline"),"postRecordId":link("post"),"path":f.0.join("single.json")}),
+            json!({"kind":"single","userId":"operator","baselineRecordId":link("baseline"),"postRecordId":link("post"),"path":f.0.join("single.json")}),
         ),
         (
             "batch.csv",
-            json!({"kind":"batch","path":f.0.join("batch.csv")}),
+            json!({"kind":"batch","userId":"operator","path":f.0.join("batch.csv")}),
         ),
     ] {
         let result = export_report(
@@ -241,7 +241,7 @@ fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
     )
     .unwrap();
     let history = scale_records::build_effect_history(
-        &scale_records::completed_effect_records(&conn).unwrap(),
+        &scale_records::completed_effect_records(&conn, "operator").unwrap(),
     );
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].experiment_run_id, live.run_id);
@@ -249,7 +249,7 @@ fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
         crate::effect_reports::build_report_content(&conn, serde_json::from_value(options).unwrap())
             .unwrap()
     };
-    let batch = report(json!({"kind":"batch","path":"unused"}));
+    let batch = report(json!({"kind":"batch","userId":"operator","path":"unused"}));
     assert!(batch.contains(&live.run_id));
     assert!(!batch.contains(&test.run_id));
     for (included, excluded) in [(&live, &test), (&test, &live)] {
@@ -270,7 +270,7 @@ fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
     };
     let single = |format: &str| {
         report(json!({
-            "kind":"single","format":format,"path":"unused",
+            "kind":"single","userId":"operator","format":format,"path":"unused",
             "baselineRecordId":link("baseline"),"postRecordId":link("post"),
             "hardwareTest":false
         }))
@@ -278,7 +278,10 @@ fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
     let parsed: serde_json::Value = serde_json::from_str(&single("json")).unwrap();
     assert_eq!(parsed["hardwareTest"], true);
     assert_eq!(parsed["method"], "music");
+    assert_eq!(parsed["session"], 1);
+    assert_eq!(parsed["runId"], test.run_id);
     let csv = single("csv");
+    assert!(csv.contains(&format!(",ses-01,{},", test.run_id)));
     assert!(csv.lines().next().unwrap().ends_with(",hardware_test"));
     assert!(csv.lines().skip(1).all(|line| line.ends_with(",true")));
     let detail = crate::experiment::records::detail(&conn, &test.run_id).unwrap();
@@ -287,30 +290,121 @@ fn hardware_tests_are_isolated_from_statistics_but_exportable_by_id() {
 }
 
 #[test]
-fn batch_keeps_latest_music_and_video_separately() {
+fn batch_preserves_every_session_and_retest_while_series_excludes_other_visits() {
     let (db, s) = database();
     let old = run_round(&db, &s, 1);
     let mut video = run_round(&db, &s, 2);
-    let music = run_round(&db, &s, 3);
+    let mut music = run_round(&db, &s, 3);
     let conn = db.lock().unwrap();
+    // All three music measurements are valid, including a repeat in session 1.
+    music.input.session = Some(2);
+    store::save_run(&conn, &music).unwrap();
+    let report = |options| {
+        crate::effect_reports::build_report_content(&conn, serde_json::from_value(options).unwrap())
+    };
+    let batch = report(json!({"kind":"batch","userId":"operator","path":"unused"})).unwrap();
+    assert_eq!(batch.lines().count(), 4);
+    assert!(batch
+        .lines()
+        .next()
+        .unwrap()
+        .contains("subject_id,session,"));
+    for (id, session) in [(&old.run_id, 1), (&video.run_id, 1), (&music.run_id, 2)] {
+        let row = batch.lines().find(|line| line.contains(id)).unwrap();
+        assert!(row.contains(&format!(",ses-{session:02},anxiety,regulation,")));
+        assert!(row.contains(",music,"));
+    }
+    let (series, count) =
+        crate::experiment::report::series_csv(&conn, "operator", &music.run_id).unwrap();
+    assert_eq!(count, 1);
+    assert!(series.contains(",ses-02,anxiety,regulation,music,"));
+    assert!(!series.contains(&old.run_id));
+    let other = report(json!({"kind":"batch","userId":"other","path":"unused"})).unwrap();
+    assert_eq!(other.lines().count(), 1);
+    assert!(report(json!({"kind":"batch","path":"unused"})).is_err());
+    let link = |phase| {
+        crate::experiment::records::phase_record_id(&conn, &music.run_id, phase)
+            .unwrap()
+            .unwrap()
+    };
+    assert!(report(json!({
+        "kind":"single","userId":"other","path":"unused",
+        "baselineRecordId":link("baseline"),"postRecordId":link("post")
+    }))
+    .is_err());
+    assert!(scale_records::completed_effect_records(&conn, "other")
+        .unwrap()
+        .is_empty());
+    assert!(scale_records::completed_effect_records(&conn, "").is_err());
     video.input.method = Some("video".into());
     store::save_run(&conn, &video).unwrap();
-    let ratings = scale_records::completed_effect_records(&conn).unwrap();
+    let ratings = scale_records::completed_effect_records(&conn, "operator").unwrap();
     let history = scale_records::build_effect_history(&ratings);
     assert_eq!(history.len(), 3);
     let mut baseline = ratings[0].record.clone();
     baseline.condition = Some("natural_recovery".into());
-    let linked = scale_records::LinkedMeasurement::new(baseline, Some("music".into()), false);
+    let linked = scale_records::LinkedMeasurement::new(
+        baseline,
+        old.run_id.clone(),
+        Some(1),
+        Some("music".into()),
+        false,
+    );
     assert_eq!(linked.method, None);
-    let unknown = scale_records::LinkedMeasurement::new(ratings[0].record.clone(), None, false);
+    let unknown = scale_records::LinkedMeasurement::new(
+        ratings[0].record.clone(),
+        old.run_id.clone(),
+        None,
+        None,
+        false,
+    );
     assert_eq!(unknown.method, None);
-    let latest = scale_records::latest_entry_per_subject_emotion_condition(&history);
-    assert_eq!(latest.len(), 2);
-    let csv = scale_records::build_batch_effect_report_csv(&latest);
+    let csv = scale_records::build_batch_effect_report_csv(&history);
     assert!(csv.lines().next().unwrap().contains(",method,"));
-    assert!(!csv.contains(&old.run_id));
+    assert!(csv.contains(&old.run_id));
     for (id, method) in [(video.run_id, "video"), (music.run_id, "music")] {
         let row = csv.lines().find(|line| line.contains(&id)).unwrap();
         assert!(row.contains(&format!(",{method},")));
     }
+}
+
+#[test]
+fn batch_keeps_padded_ids_and_filters_foreign_records_in_the_same_session() {
+    let (db, s) = database();
+    let runs = [
+        run_round(&db, &s, 1),
+        run_round(&db, &s, 2),
+        run_round(&db, &s, 3),
+    ];
+    let conn = db.lock().unwrap();
+    for (run, owner, subject) in [
+        (&runs[0], "operator", "sub-01"),
+        (&runs[1], "operator", "sub-001"),
+        (&runs[2], "other", "sub-001"),
+    ] {
+        conn.execute(
+            "UPDATE experiment_runs SET user_id=?1, data=json_set(data, '$.userId',?1,'$.subjectId',?2)
+             WHERE run_id=?3",
+            rusqlite::params![owner, subject, run.run_id],
+        ).unwrap();
+        conn.execute(
+            "UPDATE scale_records SET user_id=?1,subject_id=?2
+             WHERE id IN (SELECT record_id FROM experiment_scales WHERE run_id=?3)",
+            rusqlite::params![owner, subject, run.run_id],
+        )
+        .unwrap();
+    }
+    let batch = |user| {
+        let req = json!({"kind":"batch","userId":user,"path":"unused"});
+        crate::effect_reports::build_report_content(&conn, serde_json::from_value(req).unwrap())
+            .unwrap()
+    };
+    let csv = batch("operator");
+    assert_eq!(csv.lines().count(), 3);
+    assert!(csv.contains("\nsub-001,ses-01,"));
+    assert!(csv.contains("\nsub-01,ses-01,"));
+    assert!(!csv.contains(&runs[2].run_id));
+    let other = batch("other");
+    assert_eq!(other.lines().count(), 2);
+    assert!(other.contains(&runs[2].run_id));
 }

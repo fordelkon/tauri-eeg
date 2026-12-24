@@ -10,7 +10,7 @@ use tauri::State;
 use uuid::Uuid;
 
 mod archive;
-pub(crate) use archive::archive_destination;
+pub(crate) use archive::{archive_destination, create_summary_directory};
 
 pub fn init(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
@@ -51,7 +51,7 @@ impl From<&StartInput> for ReservationInput {
             method: run.method.clone(),
             emotion: run.emotion.clone(),
             hardware_test: run.hardware_test,
-            session: None,
+            session: run.session,
         }
     }
 }
@@ -65,6 +65,10 @@ pub struct Destination {
 }
 
 impl ReservationInput {
+    pub(crate) fn session_number(&self) -> Result<u16, String> {
+        validate_session(self.session.unwrap_or(1))
+    }
+
     fn task(&self) -> Result<&'static str, String> {
         match (
             self.kind.as_str(),
@@ -96,6 +100,24 @@ impl ReservationInput {
             Ok(format!("{task}_acq-{emotion}{suffix}"))
         }
     }
+}
+
+fn validate_session(session: u16) -> Result<u16, String> {
+    if !(1..=999).contains(&session) {
+        return Err("访视编号必须为 1 到 999 的整数。".into());
+    }
+    Ok(session)
+}
+
+fn validate_desktop(desktop: &Path) -> Result<(), String> {
+    if !desktop.is_absolute()
+        || desktop
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+    {
+        return Err("需要完整的桌面路径。".into());
+    }
+    check_directory(&fs::symlink_metadata(desktop).map_err(|_| "无法读取桌面目录。")?)
 }
 
 fn subject_label(subject: &str) -> Result<String, String> {
@@ -179,7 +201,7 @@ fn ensure_subject(root: &Path, account: &str, label: &str) -> Result<PathBuf, St
     }
 }
 
-fn reserve(
+pub(crate) fn reserve(
     conn: &Connection,
     desktop: &Path,
     input: ReservationInput,
@@ -188,10 +210,8 @@ fn reserve(
     let subject = input.subject_id.trim();
     let label = subject_label(subject)?;
     let task = input.reservation_key()?;
-    let session = input.session.unwrap_or(1);
-    if session == 0 || !desktop.is_absolute() {
-        return Err("无效的场次或桌面路径。".into());
-    }
+    let session = input.session_number()?;
+    validate_desktop(desktop)?;
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
         .map_err(|_| "无法开始预留记录。")?;
     let account = account_name(&tx, &input.user_id, owner)?;
@@ -268,6 +288,7 @@ mod tests {
 
     mod archive;
     mod naming;
+    mod session;
 
     const OWNER: &str = "00000000-0000-4000-8000-000000000001";
     const OTHER: &str = "00000000-0000-4000-8000-000000000002";

@@ -1,0 +1,166 @@
+.session {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  color: var(--ink-cool);
+}
+
+.session header,
+.controls {
+  display: flex;
+  gap: 8px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.session header span,
+.hint,
+.warning {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: #625e58;
+  margin: 0;
+}
+
+.session header .refresh {
+  margin-left: auto;
+  padding-inline: 6px;
+  background: transparent;
+  color: var(--calm-primary-hover);
+  min-height: var(--button-height-sm);
+  font-size: var(--text-sm);
+}
+
+.controls {
+  align-items: end;
+}
+
+.session .controls label {
+  min-width: 95px;
+  flex: 1 1 100px;
+  gap: 4px;
+}
+
+.session .controls label:has(select) {
+  flex-basis: 128px;
+}
+
+.session .create {
+  color: var(--ink-cool);
+  font-size: var(--text-sm);
+  background: var(--surface-raised);
+  border-color: var(--line-strong);
+  padding-inline: var(--button-padding-inline-sm);
+}
+
+.session .create:hover:enabled,
+.session header .refresh:hover:enabled {
+  color: var(--calm-primary-hover);
+  background: var(--surface-2);
+}
+
+.progress {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1.5;
+}
+
+.progress caption {
+  text-align: left;
+  padding-bottom: 6px;
+}
+.progress caption span {
+  display: inline-block;
+  margin-inline-start: 12px;
+  color: var(--calm-primary-hover);
+}
+.progress :is(th, td) {
+  padding: 7px 3px;
+  border-bottom: 1px solid var(--line-cool-soft);
+  overflow-wrap: anywhere;
+}
+.progress thead th {
+  font-weight: 500;
+  color: #625e58;
+  background: var(--surface-2);
+}
+.progress th:first-child {
+  width: 16%;
+}
+.progress tr[data-current='true'] {
+  background: rgba(var(--calm-primary-rgb), 0.05);
+}
+.progress tr[data-current='true'] th {
+  color: var(--calm-primary-hover);
+}
+.progress td[aria-current='true'] {
+  box-shadow: inset 0 0 0 1px var(--calm-primary);
+  border-radius: var(--radius-control-sm);
+}
+.progress td:has(.cell) {
+  padding: 0;
+}
+.session .progress .cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 5px 2px;
+  background: transparent;
+  color: inherit;
+  border-radius: var(--radius-control-sm);
+  font: inherit;
+  gap: 1px;
+}
+.session .cell:hover:enabled {
+  background: rgba(var(--calm-primary-rgb), 0.1);
+  border-color: var(--calm-primary-hover);
+}
+.session .cell:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  line-height: 1.6;
+}
+.selection span {
+  color: var(--warning-ink);
+}
+.progress small {
+  display: block;
+  font-size: var(--text-xs);
+  color: #625e58;
+}
+.progress [data-progress='missing'],
+.progress [data-progress='pending'] small,
+.warning {
+  color: var(--warning-ink);
+}
+.progress [data-progress='duplicate'] span {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+.progress [data-progress='linked'] {
+  color: var(--success);
+}
+@container preparation (max-width: 480px) {
+  .session .create {
+    width: 100%;
+  }
+  .progress {
+    font-size: var(--text-xs);
+  }
+}

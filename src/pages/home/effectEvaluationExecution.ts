@@ -221,6 +221,7 @@ export class EffectEvaluationExecution {
           subjectId: current.subjectId.trim(),
           userId: this.dependencies.userId(),
           flowKind: 'effect_evaluation',
+          session: current.session ?? 1,
           hardwareTest: current.hardwareTest,
 
           emotion: current.emotion,

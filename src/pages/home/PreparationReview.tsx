@@ -12,6 +12,7 @@ import { sessionKindShortLabels } from '../../paradigm/paradigmSessionKinds';
 import styles from './ExperimentSettings.module.css';
 import guide from './ExperimentPreparation.module.css';
 import { steps } from './experimentPreparationSteps';
+import { sessionLabel } from '../../experiment/archiveView';
 type Props = {
   destinationLabel: string;
   destination: ExperimentDestination;
@@ -52,6 +53,12 @@ export default function PreparationReview({
           <dt>被试 ID</dt>
           <dd>{effectDraft.subjectId.trim() || '尚未填写'}</dd>
         </div>
+        {formal && destination === 'effect' && (
+          <div>
+            <dt>Session</dt>
+            <dd>{sessionLabel(effectDraft.session ?? 1)}</dd>
+          </div>
+        )}
         {destination === 'effect' && (
           <>
             <div>

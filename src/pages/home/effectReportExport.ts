@@ -16,6 +16,7 @@ export function resolveExportFormat(raw: string | null | undefined): ExportRepor
 
 export type SingleReportPayload = {
   kind: 'single';
+  userId: string;
   path: string;
   format: ExportReportFormat;
   baselineRecordId: string;
@@ -24,6 +25,7 @@ export type SingleReportPayload = {
 
 export type BatchReportPayload = {
   kind: 'batch';
+  userId: string;
   path: string;
 };
 
@@ -44,6 +46,7 @@ function requireTrimmed(value: string | null | undefined, message: string): stri
  * backend never sees blanks.
  */
 export function buildSingleReportPayload(input: {
+  userId: string | undefined;
   baselineRecordId: string | null | undefined;
   postRecordId: string | null | undefined;
   path: string | null | undefined;
@@ -51,6 +54,7 @@ export function buildSingleReportPayload(input: {
 }): SingleReportPayload {
   return {
     kind: 'single',
+    userId: requireTrimmed(input.userId, '请登录后导出报告。'),
     path: requireTrimmed(input.path, '保存路径为空，请重新选择保存位置。'),
     format: resolveExportFormat(input.format),
     baselineRecordId: requireTrimmed(input.baselineRecordId, '缺少基线量表记录，无法导出报告。'),
@@ -58,12 +62,14 @@ export function buildSingleReportPayload(input: {
   };
 }
 
-/** Assembles the batch payload: every subject's latest run, CSV only. */
+/** Export all completed participant runs, including retests, for the current account. */
 export function buildBatchReportPayload(input: {
+  userId: string | undefined;
   path: string | null | undefined;
 }): BatchReportPayload {
   return {
     kind: 'batch',
+    userId: requireTrimmed(input.userId, '请登录后导出报告。'),
     path: requireTrimmed(input.path, '保存路径为空，请重新选择保存位置。'),
   };
 }

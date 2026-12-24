@@ -1,0 +1,23 @@
+* { box-sizing: border-box }
+body { margin: 0; color: #243137; background: #f6f5f1; font: 0.9375rem/1.7 "Microsoft YaHei", sans-serif }
+main { max-width: 1140px; margin: 3vw auto; padding: clamp(20px, 4vw, 54px); background: white; border-top: 5px solid #ac543f; overflow-wrap: anywhere }
+header { color: #934b37; font-weight: 600; letter-spacing: 0.06em }
+h1 { font-size: 1.9em; margin: 6px 0 12px }
+h2 { margin: 32px 0 5px; font-size: 1.2em; break-after: avoid }
+p { margin: 0 0 14px; color: #4c5d63 }
+strong { font-size: 1.25em; color: #243137 }
+section { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; text-align: left; font-size: 0.875rem; min-width: 550px }
+thead { background: #f1f4f3 }
+th, td { padding: 10px 12px; border-bottom: 1px solid #dee4e3 }
+td:nth-child(5) { white-space: nowrap }
+tr { break-inside: avoid }
+code { font-size: 0.75rem }
+.ok, a { color: #196449 }
+.bad { color: #944632 }
+@media print {
+  main, body { padding: 0; margin: 0; background: white; font-size: 10pt }
+  section { overflow: visible }
+  table { font-size: 9pt; min-width: 0 }
+  th, td { padding: 4pt }
+}

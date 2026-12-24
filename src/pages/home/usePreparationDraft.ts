@@ -49,6 +49,7 @@ export function usePreparationDraft(
       next.subjectId !== effectDraft.subjectId
     )
       next.musicId = undefined;
+    if (next.subjectId.trim() !== effectDraft.subjectId.trim()) next.session = 1;
     const revised = effectDraft.sequence
       ? updatePendingSequence(effectDraft.sequence.seriesId, 'discard')
       : reviseSingleHandoff(next);

@@ -86,6 +86,7 @@ export function computeRegulationEffect(
 /** One completed evaluation run in the history review (list_effect_history). */
 export type EffectHistoryEntryView = {
   emotionChanges: EmotionChange[];
+  session: number | null;
   preInductionRecordId: string;
   experimentRunId: string;
   subjectId: string;
@@ -105,12 +106,13 @@ export type EffectHistoryEntryView = {
 export type ExportEffectReportInput =
   | {
       kind: 'single';
+      userId: string;
       path: string;
       format?: 'json' | 'csv';
       baselineRecordId: string;
       postRecordId: string;
     }
-  | { kind: 'batch'; path: string }
+  | { kind: 'batch'; path: string; userId: string }
   | { kind: 'series'; path: string; runId: string; userId: string };
 
 export type ExportEffectReportResultView = {
@@ -119,8 +121,8 @@ export type ExportEffectReportResultView = {
   exportedRounds?: number;
 };
 
-export function listEffectHistory(): Promise<EffectHistoryEntryView[]> {
-  return invoke<EffectHistoryEntryView[]>('list_effect_history');
+export function listEffectHistory(userId: string): Promise<EffectHistoryEntryView[]> {
+  return invoke<EffectHistoryEntryView[]>('list_effect_history', { userId });
 }
 
 export function deleteScaleRecord(id: string): Promise<ScaleRecordView> {

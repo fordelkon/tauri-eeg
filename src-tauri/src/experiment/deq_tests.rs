@@ -180,10 +180,11 @@ fn check_music_report(minutes: f64, target: bool) {
     }
     let conn = db.lock().unwrap();
     for format in ["json", "csv"] {
-        let request =
-            serde_json::from_value(json!({"kind":"single","format":format,"path":"unused",
-            "baselineRecordId":baseline.id,"postRecordId":post.id}))
-            .unwrap();
+        let request = serde_json::from_value(
+            json!({"kind":"single","userId":"operator","format":format,"path":"unused",
+            "baselineRecordId":baseline.id,"postRecordId":post.id}),
+        )
+        .unwrap();
         let result = crate::effect_reports::build_report_content(&conn, request).unwrap();
         if format == "json" {
             let json: Value = serde_json::from_str(&result).unwrap();
@@ -200,20 +201,20 @@ fn check_music_report(minutes: f64, target: bool) {
             assert!(result.contains(&format!("regulation,{minutes},false,anxiety,2,6,3,4,-3,")));
         }
     }
-    assert!(scale_records::completed_effect_records(&conn)
+    assert!(scale_records::completed_effect_records(&conn, "operator")
         .unwrap()
         .is_empty());
     let mut finished = run.clone();
     finished.status = "completed".into();
     finished.input.mode = "rehearsal".into();
     store::save_run(&conn, &finished).unwrap();
-    assert!(scale_records::completed_effect_records(&conn)
+    assert!(scale_records::completed_effect_records(&conn, "operator")
         .unwrap()
         .is_empty());
     finished.input.mode = "formal".into();
     store::save_run(&conn, &finished).unwrap();
     let history = scale_records::build_effect_history(
-        &scale_records::completed_effect_records(&conn).unwrap(),
+        &scale_records::completed_effect_records(&conn, "operator").unwrap(),
     );
     assert_eq!(history[0].emotion_changes.len(), dimensions);
     assert_eq!(history[0].scale_id, first.scale_id);

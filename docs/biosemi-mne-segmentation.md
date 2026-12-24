@@ -4,6 +4,10 @@
 
 打开数据前先按[数据使用指南](eeg-data-guide.md)核对被试编号、情绪、任务和用途，按 runId 排除空载联调及重复归档。旧清单缺少 hardwareTest 字段时需要人工核对。
 
+## 按 Session 使用多个归档
+
+在单轮核验和分窗完成后，点击「生成 Session 汇总」。`summary/eeg_windows_index.tsv` 将每个合格窗口指回原始归档。先用 `run_id` 与 `repeated_measures.csv` 对应，再用 `file_index`、`epoch_index` 定位该卷内的窗口。`start_sample` 和 `stop_sample_exclusive` 采用左闭右开区间，分卷后不能直接相加。汇总不会合并不同访视的采样时间轴。详见[访视汇总](eeg-data-guide.md#3-汇总一个-session)。
+
 ## 应该保留和打开哪些文件
 
 | 想做什么 | 打开哪些文件 | 文件里有什么 |

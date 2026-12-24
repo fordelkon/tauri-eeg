@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '../../auth/AuthContext';
-import { createRun, emitEvent, finishRun } from '../../experiment/api';
+import { createRun, emitEvent, finishRun, listRuns } from '../../experiment/api';
+import { nextSession } from '../../experiment/archiveView';
 import { consumeRecordingConfirmation, readExperimentPreferences } from '../../experiment/settings';
 import { getParadigmSessionStatus } from '../../paradigm/paradigmSessionStatus';
 import { buildPhaseMeasurement } from '../../mentalScale/instruments/phaseRatings';
@@ -72,17 +73,38 @@ export function useEffectEvaluationFlow() {
   );
   const snapshot = useSyncExternalStore(execution.subscribe, execution.getSnapshot);
   const { state } = snapshot;
-  const nextDraft = state.step === 5 && nextConditionDraft(state,currentUser?.id ?? null,readExperimentPreferences().mode);
+  const nextDraft =
+    state.step === 5 &&
+    nextConditionDraft(state, currentUser?.id ?? null, readExperimentPreferences().mode);
   const [handoffError, setHandoffError] = useState('');
-  const continueSubject = () => {
+  const [continuing, setContinuing] = useState(false);
+  const continueSubject = async (newVisit = false) => {
     if (!nextDraft) return false;
+    const owner = currentUser?.id;
+    if (!owner || continuing) return false;
+    setContinuing(true);
+    setHandoffError('');
     try {
+      const session = newVisit
+        ? nextSession(await listRuns(owner), owner, nextDraft.subjectId, nextDraft.session ?? 1)
+        : nextDraft.session;
+      if (session === null) {
+        setHandoffError('Session 已达 999，请核对被试及现有访视。');
+        return false;
+      }
+      if (userIdRef.current !== owner || execution.getSnapshot().state.runId !== state.runId)
+        return false;
       consumeRecordingConfirmation();
-      window.sessionStorage.setItem(FLOW_STORAGE_KEY, serializeFlowState(nextDraft));
+      window.sessionStorage.setItem(
+        FLOW_STORAGE_KEY,
+        serializeFlowState({ ...nextDraft, session }),
+      );
       return true;
     } catch {
-      setHandoffError('无法保留被试设置，请检查窗口存储后重试。');
+      setHandoffError('无法准备下一轮，请检查访视记录与窗口存储后重试。');
       return false;
+    } finally {
+      setContinuing(false);
     }
   };
   // Bind errors to the run and phase that mounted the media element.
@@ -129,6 +151,7 @@ export function useEffectEvaluationFlow() {
     beginInduction,
     resetFlow,
     continueSubject: nextDraft ? continueSubject : null,
+    continuing,
     handoffError,
     ...preflight,
     isResumedRun: storedInitialState !== null && storedInitialState.runId !== null,

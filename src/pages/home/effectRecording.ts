@@ -17,6 +17,7 @@ export function effectRecordingPlan(
     userId,
     subjectId: draft.subjectId.trim(),
     kind: 'effect_evaluation',
+    session: draft.session ?? 1,
     emotion: draft.emotion,
     condition: draft.condition,
     method: draft.condition === 'regulation' ? draft.method : undefined,

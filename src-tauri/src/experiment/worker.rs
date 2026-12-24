@@ -281,7 +281,10 @@ impl Worker {
             event_mapping_version: "biosemi_events_v1".into(),
             bdf_files: vec![],
         };
-        store::save_run(&*self.db.lock().map_err(|_| "Database unavailable")?, &run)?;
+        store::insert_run(
+            &mut *self.db.lock().map_err(|_| "Database unavailable")?,
+            &run,
+        )?;
         self.status.active_run_id = Some(run.run_id.clone());
         self.active = Some(ActiveRun {
             run: run.clone(),

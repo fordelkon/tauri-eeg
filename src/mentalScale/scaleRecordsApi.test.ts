@@ -128,11 +128,11 @@ describe('Phase ratings', () => {
     expect(result).toEqual(summary);
   });
 
-  it('loads the paired history without arguments', async () => {
+  it('loads paired history for the active account', async () => {
     vi.mocked(invoke).mockResolvedValueOnce([]);
 
-    await expect(listEffectHistory()).resolves.toEqual([]);
-    expect(invoke).toHaveBeenCalledWith('list_effect_history');
+    await expect(listEffectHistory('operator')).resolves.toEqual([]);
+    expect(invoke).toHaveBeenCalledWith('list_effect_history', { userId: 'operator' });
   });
 
   it('invokes export_effect_report with a camelCase single payload', async () => {
@@ -140,6 +140,7 @@ describe('Phase ratings', () => {
 
     const result = await exportEffectReport({
       kind: 'single',
+      userId: 'operator',
       path: 'C:/r.json',
       format: 'json',
       baselineRecordId: 'rec-b',
@@ -149,6 +150,7 @@ describe('Phase ratings', () => {
     expect(invoke).toHaveBeenCalledWith('export_effect_report', {
       input: {
         kind: 'single',
+        userId: 'operator',
         path: 'C:/r.json',
         format: 'json',
         baselineRecordId: 'rec-b',
@@ -161,12 +163,13 @@ describe('Phase ratings', () => {
   it('omits the format field on batch exports (the backend forces csv)', async () => {
     vi.mocked(invoke).mockResolvedValueOnce({ path: 'C:/summary.csv', bytes: 20 });
 
-    await exportEffectReport({ kind: 'batch', path: 'C:/summary.csv' });
+    await exportEffectReport({ kind: 'batch', path: 'C:/summary.csv', userId: 'operator' });
 
     const calls = vi.mocked(invoke).mock.calls;
     const args = calls[calls.length - 1]?.[1];
     expect((args as { input: Record<string, unknown> }).input).toEqual({
       kind: 'batch',
+      userId: 'operator',
       path: 'C:/summary.csv',
     });
     expect('format' in (args as { input: Record<string, unknown> }).input).toBe(false);

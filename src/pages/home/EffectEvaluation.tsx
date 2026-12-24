@@ -3,6 +3,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import { useNavigate } from 'react-router-dom';
+import ContinueEvaluation from './ContinueEvaluation';
 import { ResultBdfAttachment } from '../../experiment/BdfAttachment';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
@@ -443,21 +444,10 @@ function EvaluationVisit({ restart }: { restart: () => void }) {
           {state.step > 0 ? (
             <div className={styles.stageFooterRow}>
               {flow.handoffError && <Alert severity="error">{flow.handoffError}</Alert>}
-              {flow.continueSubject && (
-                <button
-                  type="button"
-                  className={styles.secondaryAction}
-                  disabled={isExporting}
-                  onClick={() => {
-                    if (flow.continueSubject?.()) navigate('/experiment-settings');
-                  }}
-                >
-                  同一被试下一条件
-                </button>
-              )}
+              {isResultStep && <ContinueEvaluation flow={flow} disabled={isExporting} />}
               <button
                 type="button"
-                disabled={flow.isStartingRun || flow.isSavingScale}
+                disabled={flow.isStartingRun || flow.isSavingScale || flow.continuing}
                 className={styles.secondaryAction}
                 onClick={handleResetFlow}
               >

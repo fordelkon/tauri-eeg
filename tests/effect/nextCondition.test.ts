@@ -13,6 +13,7 @@ const result = {
   ...createEffectEvaluationFlowState(),
   subjectId: 'sub-01',
   preparedBy: 'account',
+  session: 2,
   runMode: 'formal' as const,
   step: 5 as const,
   condition: 'regulation' as const,
@@ -34,6 +35,7 @@ describe('同一被试下一条件', () => {
     expect(draft).toMatchObject({
       subjectId: 'sub-01',
       step: 0,
+      session: 2,
       runId: null,
       emotion: 'depression',
       durationMinutes: 3,
@@ -56,6 +58,9 @@ describe('同一被试下一条件', () => {
   it('protects reservations against stale media and test flags', () => {
     const key = (patch: Partial<typeof result>) =>
       recordingPlanKey(effectRecordingPlan('account', { ...result, ...patch }));
+    expect(key({ session: 3 })).not.toEqual(key({}));
+    for (const session of [0, 1.5, 1000, '1'])
+      expect(parseFlowState(JSON.stringify({ ...result, session }))).toBeNull();
     expect(key({ musicId: 'track-b' })).not.toEqual(key({}));
     expect(key({ hardwareTest: false })).not.toEqual(key({}));
     expect(parseFlowState(JSON.stringify({ ...result, hardwareTest: 'true' }))).toBeNull();

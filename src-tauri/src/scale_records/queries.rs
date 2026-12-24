@@ -183,29 +183,40 @@ pub fn list_scale_records(
         .collect()
 }
 
-/// Keep hardware checks out of history and batch reduction, including when
-/// the most recent entry for a real participant is a test. Legacy rows lack the flag.
-pub fn completed_effect_records(conn: &Connection) -> Result<Vec<LinkedMeasurement>, String> {
+/// Keep all completed participant runs for one account, including repeat measurements.
+pub fn completed_effect_records(
+    conn: &Connection,
+    user: &str,
+) -> Result<Vec<LinkedMeasurement>, String> {
+    if user.trim().is_empty() {
+        return Err("请登录后查看评价记录。".into());
+    }
     let mut stmt = conn.prepare(
         "SELECT s.id, s.user_id, s.subject_id, s.scale_id, s.phase, s.dimension_scores, s.raw_answers,
                 s.created_at, s.emotion, s.condition, s.duration_minutes, s.regulation_skipped,
-                s.measured_dimensions, r.run_id, json_extract(r.data,'$.method')
+                s.measured_dimensions, r.run_id, json_extract(r.data,'$.method'), json_extract(r.data,'$.session')
          FROM scale_records s JOIN experiment_scales l ON l.record_id=s.id AND l.measurement_time=s.phase
          JOIN experiment_runs r ON r.run_id=l.run_id
          WHERE s.scale_id IN (?1,?2,?3) AND r.status='completed' AND json_extract(r.data,'$.mode')='formal'
+           AND r.user_id=?4 AND s.user_id=?4 AND json_extract(r.data,'$.userId')=?4
            AND COALESCE(json_extract(r.data,'$.hardwareTest'),0)=0
            AND json_extract(r.data,'$.kind')='effect_evaluation'"
     ).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(EFFECT_SCALES, |r| {
-            Ok((map_record_row(r)?, r.get::<_, String>(13)?, r.get(14)?))
-        })
+        .query_map(
+            params![EFFECT_SCALES[0], EFFECT_SCALES[1], EFFECT_SCALES[2], user],
+            |r| Ok((map_record_row(r)?, r.get(13)?, r.get(14)?, r.get(15)?)),
+        )
         .map_err(|e| e.to_string())?;
     rows.map(|row| {
-        let (raw, run_id, method) = row.map_err(|e| e.to_string())?;
-        let mut record = parse_record_row(raw)?;
-        record.experiment_run_id = Some(run_id);
-        Ok(LinkedMeasurement::new(record, method, false))
+        let (raw, run_id, method, session) = row.map_err(|e| e.to_string())?;
+        Ok(LinkedMeasurement::new(
+            parse_record_row(raw)?,
+            run_id,
+            session,
+            method,
+            false,
+        ))
     })
     .collect()
 }

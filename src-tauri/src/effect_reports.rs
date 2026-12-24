@@ -118,6 +118,7 @@ pub fn build_report_content(
 ) -> Result<String, String> {
     match input.kind.trim() {
         "single" => {
+            let user = required_id("User", input.user_id.as_ref())?;
             let csv = match input.format.as_deref().map(str::trim) {
                 None | Some("json" | "") => false,
                 Some("csv") => true,
@@ -128,16 +129,18 @@ pub fn build_report_content(
 
             let baseline = scale_records::get_scale_record(conn, &baseline_id)?;
             let post = scale_records::get_scale_record(conn, &post_id)?;
+            if baseline.user_id != user || post.user_id != user {
+                return Err("只能导出当前账号的评价记录。".into());
+            }
             let first = experiment::report::evaluation_for_pair(conn, &baseline, &post)?;
             scale_records::export_evaluation(&first, &baseline, &post, csv)
         }
         "batch" => {
-            let records = scale_records::completed_effect_records(conn)?;
+            let user = required_id("User", input.user_id.as_ref())?;
+            let records = scale_records::completed_effect_records(conn, &user)?;
             let history = scale_records::build_effect_history(&records);
 
-            Ok(scale_records::build_batch_effect_report_csv(
-                &scale_records::latest_entry_per_subject_emotion_condition(&history),
-            ))
+            Ok(scale_records::build_batch_effect_report_csv(&history))
         }
         other => Err(format!("Unknown report kind '{other}'.")),
     }

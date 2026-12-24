@@ -1,4 +1,6 @@
 use super::{archive, bdf_tests::Fixture, mne, store, types::*};
+#[path = "session_integration_tests.rs"]
+mod session_integration_tests;
 use crate::{bdf_destination, db::AppDb};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};

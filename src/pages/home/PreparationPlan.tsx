@@ -4,6 +4,7 @@ import { sessionKinds, sessionKindShortLabels } from '../../paradigm/paradigmSes
 import type { ParadigmSessionKind } from '../../paradigm/types';
 import type { EffectPreparationDraft } from './effectPreparationHandoff';
 import { EffectResearchControls } from './EffectResearchControls';
+import { PreparationSession } from './PreparationSession';
 import guide from './ExperimentPreparation.module.css';
 import styles from './ExperimentSettings.module.css';
 
@@ -131,6 +132,9 @@ export default function PreparationPlan({
           disabled={locked}
           onChange={updateEffectDraft}
         />
+      )}
+      {destination === 'effect' && mode === 'formal' && (
+        <PreparationSession draft={effectDraft} locked={locked} onChange={updateEffectDraft} />
       )}
       {__EXPERIMENT_DEV__ && (
         <label className={guide.modeField}>

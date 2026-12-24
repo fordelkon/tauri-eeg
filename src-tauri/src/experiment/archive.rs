@@ -34,6 +34,7 @@ pub(super) fn run(
             "status":"skipped",
             "message":"标记未通过核对。已保存本次日志和核对报告，原有 BDF 关联保持不变。"
         });
+        super::session_index::register(db, run_id, &result)?;
         return Ok(result);
     }
     let saved = db
@@ -65,5 +66,6 @@ pub(super) fn run(
     };
     result["run"] = json!(saved);
     result["analysis"] = analysis;
+    super::session_index::register(db, run_id, &result)?;
     Ok(result)
 }

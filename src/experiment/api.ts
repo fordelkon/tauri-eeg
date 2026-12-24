@@ -17,6 +17,7 @@ export type TriggerStatus = {
   lastError: string | null;
 };
 export type ExperimentRun = {
+  session?: number;
   hardwareTest?: boolean;
   runId: string;
   userId: string | null;
@@ -38,6 +39,7 @@ export type ExperimentRun = {
   bdfFiles: string[];
 };
 export type CreateRunInput = {
+  session?: number;
   hardwareTest?: boolean;
   remoteRecording?: boolean;
   userId: string | null;
@@ -119,6 +121,15 @@ export function finishRun(
 }
 
 export const listRuns = (userId?: string) => invoke<ExperimentRun[]>('experiment_list', { userId });
+export type SessionExport = {
+  path: string;
+  total: number;
+  included: number;
+  windows: number;
+  completeEmotions: number;
+};
+export const exportSession = (userId: string, subjectId: string, session: number) =>
+  invoke<SessionExport>('experiment_session_summary', { userId, subjectId, session });
 export const deleteRun = (runId: string, userId?: string) =>
   invoke<ExperimentRun>('experiment_delete', { runId, userId });
 export const associateBdf = (runId: string, userId: string, bdfFiles: string[]) =>

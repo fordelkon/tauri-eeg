@@ -9,6 +9,8 @@ import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import IconButton from '@mui/material/IconButton';
 import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded';
+import { useAuth } from '../../auth/AuthContext';
+import { sessionLabel } from '../../experiment/archiveView';
 import {
   deleteScaleRecord,
   listEffectHistory,
@@ -95,6 +97,9 @@ const HistoryRow = memo(function HistoryRow({
             aria-hidden="true"
           />
           <span className={styles.historyRowTime}>{formatRunTimestamp(entry.postCreatedAt)}</span>
+          <span className={styles.configChip}>
+            {entry.session ? sessionLabel(entry.session) : '未标记访视'}
+          </span>
           <span className={styles.configChip}>素材类别 {labelForEmotion(entry.emotion)}</span>
           <span className={styles.configChip}>
             {labelForHistoryCondition(entry.condition, entry.method)}
@@ -129,6 +134,12 @@ const HistoryRow = memo(function HistoryRow({
  * Grouping/filtering rules live in the pure `effectHistoryView` module.
  */
 export default function EffectHistoryPanel() {
+  const { currentUser } = useAuth();
+  if (!currentUser?.id) return <p className={styles.panelHint}>请登录后查看评价记录。</p>;
+  return <AccountHistory key={currentUser.id} userId={currentUser.id} />;
+}
+
+function AccountHistory({ userId }: { userId: string }) {
   const [entries, setEntries] = useState<EffectHistoryEntryView[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -148,13 +159,13 @@ export default function EffectHistoryPanel() {
     setLoadError(null);
 
     try {
-      setEntries(await listEffectHistory());
+      setEntries(await listEffectHistory(userId));
     } catch (error) {
       setLoadError(describeFriendlyError(error, '加载历史评价记录'));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   // The panel mounts lazily (history tab only), so loading on mount is fine.
   useEffect(() => {
@@ -275,7 +286,8 @@ export default function EffectHistoryPanel() {
       </div>
 
       <p className={styles.panelHint}>
-        已标记为硬件联调的记录不参与汇总。批量导出按被试和目标情绪，分别保留自然恢复、视频调控和音乐调控的最近一次完整评价。
+        批量导出包含当前账号所有被试、所有 Session
+        的完整正式评价，保留每次补测，排除硬件联调。搜索仅筛选当前列表。
       </p>
 
       {deleteError ? (

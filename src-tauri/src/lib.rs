@@ -212,12 +212,13 @@ async fn compute_regulation_effect(
 #[tauri::command]
 async fn list_effect_history(
     db: State<'_, AppDb>,
+    user_id: String,
 ) -> Result<Vec<scale_records::EffectHistoryEntry>, AppError> {
     let db = db.inner().clone();
 
     tauri::async_runtime::spawn_blocking(move || {
         db.with_conn(|conn| {
-            let records = scale_records::completed_effect_records(conn)?;
+            let records = scale_records::completed_effect_records(conn, &user_id)?;
             Ok(scale_records::build_effect_history(&records))
         })
     })
@@ -568,6 +569,7 @@ pub fn run() {
             experiment::experiment_delete,
             experiment::experiment_associate_bdf,
             experiment::experiment_archive,
+            experiment::experiment_session_summary,
             experiment::experiment_save_trial,
             experiment::experiment_export,
             save_scale_record,

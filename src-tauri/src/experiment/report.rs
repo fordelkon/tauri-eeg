@@ -22,18 +22,23 @@ pub(crate) fn evaluation_for_pair(
     baseline: &ScaleRecord,
     post: &ScaleRecord,
 ) -> Result<scale_records::LinkedMeasurement, String> {
-    let (first_id, hardware_test, method): (String, bool, Option<String>) = conn.query_row(
-        "SELECT first.record_id, COALESCE(json_extract(r.data,'$.hardwareTest'),0), json_extract(r.data,'$.method')
+    let (first_id, hardware_test, method, run_id, session) = conn.query_row(
+        "SELECT first.record_id, COALESCE(json_extract(r.data,'$.hardwareTest'),0), json_extract(r.data,'$.method'),
+                r.run_id, json_extract(r.data,'$.session')
          FROM experiment_scales first
          JOIN experiment_runs r ON r.run_id = first.run_id
          JOIN experiment_scales baseline ON baseline.run_id = first.run_id
          JOIN experiment_scales post ON post.run_id = first.run_id
          WHERE first.measurement_time=?1 AND baseline.record_id=?2 AND baseline.measurement_time='baseline'
-           AND post.record_id=?3 AND post.measurement_time='post'",
-        params![PHASE_PRE_INDUCTION, baseline.id, post.id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+           AND post.record_id=?3 AND post.measurement_time='post'
+           AND r.user_id=?4 AND json_extract(r.data,'$.userId')=?4",
+        params![PHASE_PRE_INDUCTION, baseline.id, post.id, baseline.user_id],
+        |row| Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     ).map_err(|_| "需要同一次实验内的诱发前、诱发后和条件后三份评分。".to_owned())?;
     Ok(scale_records::LinkedMeasurement::new(
         scale_records::get_scale_record(conn, &first_id)?,
+        run_id,
+        session,
         method,
         hardware_test,
     ))
@@ -47,7 +52,10 @@ fn eligible(run: &Run, user: &str) -> bool {
         && run.input.mode == "formal"
 }
 
-fn scores(conn: &Connection, run: &Run) -> Result<Option<scale_records::EffectScores>, String> {
+pub(super) fn scores(
+    conn: &Connection,
+    run: &Run,
+) -> Result<Option<scale_records::EffectScores>, String> {
     let mut ratings = Vec::with_capacity(3);
     for phase in [PHASE_PRE_INDUCTION, PHASE_BASELINE, PHASE_POST] {
         let Some(id) = records::phase_record_id(conn, &run.run_id, phase)? else {
@@ -77,8 +85,7 @@ fn text_cell(text: &str) -> String {
     }
 }
 
-/// This is a within-series report. The batch report's "latest per subject"
-/// reduction would discard all but one of the repeated measurements.
+/// A series is scoped to the account, subject, session and purpose of its source run.
 pub(crate) fn series_csv(
     conn: &Connection,
     user: &str,
@@ -113,6 +120,7 @@ pub(crate) fn series_csv(
             || info.hardware_test != source.input.hardware_test
             || info.subject_id != source.input.subject_id
             || info.emotion != source.input.emotion
+            || info.session != source.input.session
             || info.condition != source.input.condition
             || (info.condition.as_deref() == Some("regulation")
                 && info.method != source.input.method)
@@ -138,6 +146,7 @@ pub(crate) fn series_csv(
             series.rounds.to_string(),
             text_cell(&run.run_id),
             text_cell(&info.subject_id),
+            scale_records::session_cell(info.session),
             text_cell(info.emotion.as_deref().unwrap_or_default()),
             text_cell(info.condition.as_deref().unwrap_or_default()),
             text_cell(method),
@@ -172,7 +181,7 @@ pub(crate) fn series_csv(
     if !contains_source {
         return Err(INVALID.into());
     }
-    let mut csv=format!("{}series_id,round,rounds,run_id,subject_id,emotion,condition,method,duration_minutes,induction_count,regulation_count,scale_id",scale_records::CSV_BOM);
+    let mut csv=format!("{}series_id,round,rounds,run_id,subject_id,session,emotion,condition,method,duration_minutes,induction_count,regulation_count,scale_id",scale_records::CSV_BOM);
     for (d, _) in scale_records::DEQ_ITEMS {
         csv.push_str(&format!(
             ",{d}_t0,{d}_t1,{d}_t2,{d}_induction_change,{d}_condition_change"

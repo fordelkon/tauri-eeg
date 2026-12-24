@@ -12,6 +12,8 @@ pub(crate) mod records;
 #[cfg(test)]
 mod records_tests;
 pub mod report;
+mod session_index;
+mod session_summary;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -93,14 +95,10 @@ pub async fn experiment_start(
         let plan = input.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let desktop = dirs::desktop_dir().ok_or("无法定位桌面。")?;
-            let task = crate::bdf_destination::ReservationInput::from(&plan).reservation_key()?;
             crate::bdf_probe::require_recording(
                 &db,
                 &desktop,
-                &plan.user_id,
-                &plan.subject_id,
-                plan.expected_recording_name.as_deref().unwrap_or_default(),
-                &task,
+                &plan,
                 remote_recording.unwrap_or(false),
             )
         })
@@ -163,6 +161,27 @@ pub async fn experiment_associate_bdf(
     )
     .await
 }
+static ARCHIVE_BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[tauri::command]
+pub async fn experiment_session_summary(
+    db: State<'_, crate::db::AppDb>,
+    user_id: String,
+    subject_id: String,
+    session: u16,
+) -> Result<Value, String> {
+    let db = db.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ARCHIVE_BUSY
+            .try_lock()
+            .map_err(|_| "已有归档任务，请稍后重试。")?;
+        let desktop = dirs::desktop_dir().ok_or("无法定位当前桌面。")?;
+        session_index::export(&db, &desktop, &user_id, subject_id.trim(), session)
+    })
+    .await
+    .map_err(|_| "本地 Session 汇总任务中断。")?
+}
+
 #[tauri::command]
 pub async fn experiment_archive(
     db: State<'_, crate::db::AppDb>,
@@ -174,8 +193,7 @@ pub async fn experiment_archive(
     tauri::async_runtime::spawn_blocking(move || {
         // Protect against simultaneous requests from multiple views. Do not queue
         // another full analysis or occupy the serial worker while Python runs.
-        static BUSY: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = BUSY
+        let _guard = ARCHIVE_BUSY
             .try_lock()
             .map_err(|_| "已有实验正在归档，请稍后重试。")?;
         let desktop = dirs::desktop_dir().ok_or("无法定位当前桌面。")?;

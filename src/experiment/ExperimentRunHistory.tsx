@@ -1,10 +1,18 @@
+import SessionSummary from './SessionSummary';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import { useAuth } from '../auth/AuthContext';
 import { BdfAttachment } from './BdfAttachment';
 import { listRuns, type ExperimentRun } from './api';
-import { archiveCondition, archivedSeries, canAssociateBdf, filterArchive } from './archiveView';
+import {
+  archiveCondition,
+  archivedSeries,
+  canAssociateBdf,
+  filterArchive,
+  hasSession,
+  sessionLabel,
+} from './archiveView';
 import { clearArchiveJob, useArchiveBusy } from './archiveJobs';
 import SeriesReportButton from './SeriesReportButton';
 import RunLogActions from './RunLogActions';
@@ -45,9 +53,25 @@ function RunList({ userId }: { userId: string }) {
   const [revision, setRevision] = useState(0);
   const [acting, setActing] = useState(false);
   const [query, setQuery] = useState('');
+  const [visit, setVisit] = useState('');
   const [limit, setLimit] = useState(pageSize);
   const busy = useArchiveBusy() || loading || acting;
-  const matches = useMemo(() => filterArchive(runs, query), [runs, query]);
+  const sessions = useMemo(
+    () => [...new Set(runs.filter(hasSession).map((run) => run.session))].sort((a, b) => a - b),
+    [runs],
+  );
+  const activeVisit =
+    sessions.length && (sessions.includes(Number(visit)) || visit === 'unknown') ? visit : '';
+  const matches = useMemo(() => {
+    const filtered = activeVisit
+      ? runs.filter((run) =>
+          activeVisit === 'unknown'
+            ? !hasSession(run)
+            : hasSession(run) && String(run.session) === activeVisit,
+        )
+      : runs;
+    return filterArchive(filtered, query);
+  }, [runs, query, activeVisit]);
 
   useEffect(() => {
     let mounted = true;
@@ -84,12 +108,32 @@ function RunList({ userId }: { userId: string }) {
     <section className={styles.history} aria-label="实验记录" ref={archiveRef}>
       <header className={styles.listHeader}>
         <h2>实验记录</h2>
+        {sessions.length > 0 && (
+          <select
+            className={styles.sessionFilter}
+            aria-label="按 Session 筛选"
+            value={activeVisit}
+            disabled={busy}
+            onChange={(event) => {
+              setVisit(event.target.value);
+              setLimit(pageSize);
+            }}
+          >
+            <option value="">全部 Session</option>
+            {sessions.map((session) => (
+              <option key={session} value={session}>
+                {sessionLabel(session)}
+              </option>
+            ))}
+            <option value="unknown">无访视编号</option>
+          </select>
+        )}
         {runs.length > 0 && (
           <input
             type="search"
             className={styles.search}
-            aria-label="按被试、记录、计划编号、情绪或条件查找"
-            placeholder="被试、情绪、条件或编号"
+            aria-label="按被试、访视、记录、计划编号、情绪或条件查找"
+            placeholder="被试、访视、情绪、条件或编号"
             value={query}
             disabled={busy}
             onChange={(event) => {
@@ -113,6 +157,7 @@ function RunList({ userId }: { userId: string }) {
           {loading ? '读取中…' : '刷新记录'}
         </button>
       </header>
+      <SessionSummary {...{ userId, runs, matches, busy }} onBusy={setActing} />
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -193,6 +238,11 @@ function RunRecord({ run, ...props }: RecordProps) {
       <summary>
         <span className={styles.identity}>
           <strong>{run.subjectId || '未登记被试'}</strong>
+          {run.kind === 'effect_evaluation' && (
+            <span className={styles.visit}>
+              {hasSession(run) ? sessionLabel(run.session) : '无访视编号'}
+            </span>
+          )}
           {run.hardwareTest && <span className={styles.testLabel}>空载联调</span>}
           {condition && <span className={styles.condition}>{condition}</span>}
           <span className={styles.meta}>

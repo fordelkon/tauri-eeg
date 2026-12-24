@@ -6,6 +6,7 @@ mod series_tests;
 
 fn input() -> StartInput {
     StartInput {
+        session: Some(1),
         hardware_test: false,
         user_id: "operator".into(),
         subject_id: "subject".into(),

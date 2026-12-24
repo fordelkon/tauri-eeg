@@ -30,12 +30,14 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
   it('assembles a trimmed camelCase single payload with the default format', () => {
     expect(
       buildSingleReportPayload({
+        userId: ' operator ',
         baselineRecordId: ' rec-b ',
         postRecordId: ' rec-p ',
         path: ' C:/reports/r.json ',
       }),
     ).toEqual({
       kind: 'single',
+      userId: 'operator',
       path: 'C:/reports/r.json',
       format: 'json',
       baselineRecordId: 'rec-b',
@@ -45,6 +47,7 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
 
   it('passes an explicit csv format through to the backend', () => {
     const payload = buildSingleReportPayload({
+      userId: 'operator',
       baselineRecordId: 'rec-b',
       postRecordId: 'rec-p',
       path: 'C:/reports/r.csv',
@@ -56,6 +59,7 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
   it('rejects blank record ids with the phase named', () => {
     expect(() =>
       buildSingleReportPayload({
+        userId: 'operator',
         baselineRecordId: null,
         postRecordId: 'rec-p',
         path: 'C:/r.json',
@@ -64,6 +68,7 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
 
     expect(() =>
       buildSingleReportPayload({
+        userId: 'operator',
         baselineRecordId: 'rec-b',
         postRecordId: '   ',
         path: 'C:/r.json',
@@ -74,6 +79,7 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
   it('rejects an empty save path', () => {
     expect(() =>
       buildSingleReportPayload({
+        userId: 'operator',
         baselineRecordId: 'rec-b',
         postRecordId: 'rec-p',
         path: '',
@@ -83,13 +89,15 @@ describe('buildSingleReportPayload (导出 payload 组装)', () => {
 });
 
 describe('buildBatchReportPayload', () => {
-  it('carries only the batch kind and the validated path', () => {
-    expect(buildBatchReportPayload({ path: ' D:/汇总.csv ' })).toEqual({
+  it('requires the active account and the validated path', () => {
+    expect(buildBatchReportPayload({ userId: ' operator ', path: ' D:/汇总.csv ' })).toEqual({
       kind: 'batch',
+      userId: 'operator',
       path: 'D:/汇总.csv',
     });
 
-    expect(() => buildBatchReportPayload({ path: null })).toThrow('保存路径');
+    expect(() => buildBatchReportPayload({ userId: 'operator', path: null })).toThrow('保存路径');
+    expect(() => buildBatchReportPayload({ userId: ' ', path: 'D:/r.csv' })).toThrow('登录');
   });
 });
 

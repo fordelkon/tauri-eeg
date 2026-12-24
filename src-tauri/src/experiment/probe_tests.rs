@@ -107,13 +107,15 @@ fn distinct_prompts_compare_raw_intensity_scores_for_the_same_target() {
     assert_eq!(view["emotionChanges"].as_array().unwrap().len(), 1);
     assert_eq!(view["emotionChanges"][0]["inductionChange"], 5.0);
     assert_eq!(view["emotionChanges"][0]["conditionChange"], -3.0);
-    let records = scale_records::completed_effect_records(&conn).unwrap();
+    let records = scale_records::completed_effect_records(&conn, "operator").unwrap();
     let history = scale_records::build_effect_history(&records);
     assert_eq!(history[0].scale_id, "effect_emotion_probe_zh_v1");
     assert_eq!(history[0].emotion_changes, result.emotion_changes);
     for (kind, format) in [("single", "json"), ("single", "csv"), ("batch", "csv")] {
-        let request = serde_json::from_value(json!({"kind":kind,"format":format,"path":"unused",
-            "baselineRecordId":baseline.id,"postRecordId":post.id}))
+        let request = serde_json::from_value(
+            json!({"kind":kind,"userId":"operator","format":format,"path":"unused",
+            "baselineRecordId":baseline.id,"postRecordId":post.id}),
+        )
         .unwrap();
         let text = crate::effect_reports::build_report_content(&conn, request).unwrap();
         if format == "json" {

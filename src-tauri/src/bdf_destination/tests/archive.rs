@@ -46,6 +46,7 @@ fn mirrors_the_reservation_for_each_task_without_creating_the_leaf() {
         data["kind"] = json!(kind);
         data["condition"] = json!(condition);
         data["method"] = json!(method);
+        data["session"] = json!(3);
         let dest = archive_destination(&db, &f.0, &data).unwrap();
         assert_eq!(
             dest,
@@ -155,5 +156,6 @@ fn refuses_an_intermediate_link() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&target, &link).unwrap();
     assert!(archive_destination(&db, &f.0, &run(None)).is_err());
+    assert!(create_summary_directory(&db, &f.0, OWNER, "sub-001", 1).is_err());
     assert!(fs::read_dir(target).unwrap().next().is_none());
 }

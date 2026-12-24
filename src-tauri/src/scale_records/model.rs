@@ -63,18 +63,28 @@ pub struct ScaleRecord {
 /// by the client. Old natural-recovery runs could carry a stale music method.
 pub struct LinkedMeasurement {
     pub record: ScaleRecord,
+    pub run_id: String,
+    pub session: Option<u16>,
     pub method: Option<String>,
     pub hardware_test: bool,
 }
 
 impl LinkedMeasurement {
-    pub fn new(record: ScaleRecord, method: Option<String>, hardware_test: bool) -> Self {
+    pub fn new(
+        record: ScaleRecord,
+        run_id: String,
+        session: Option<u16>,
+        method: Option<String>,
+        hardware_test: bool,
+    ) -> Self {
         let method = method.filter(|value| {
             record.condition.as_deref() == Some(CONDITION_REGULATION)
                 && matches!(value.as_str(), "music" | "video")
         });
         Self {
             record,
+            run_id,
+            session,
             method,
             hardware_test,
         }

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
+import { useAuth } from '../../auth/AuthContext';
 import { exportEffectReport } from '../../mentalScale/scaleRecordsApi';
 import { describeFriendlyError } from '../../ui/friendlyError';
 import {
@@ -17,6 +18,8 @@ export function useEffectReportExports(options: {
   postRecordId: string | null;
 }) {
   const { subjectId, baselineRecordId, postRecordId } = options;
+  const { currentUser } = useAuth();
+  const userId = currentUser?.id;
   const [isExporting, setIsExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<EffectExportNotice | null>(null);
 
@@ -38,6 +41,7 @@ export function useEffectReportExports(options: {
 
         const result = await exportEffectReport(
           buildSingleReportPayload({
+            userId,
             baselineRecordId,
             postRecordId,
             path,
@@ -51,7 +55,7 @@ export function useEffectReportExports(options: {
         setIsExporting(false);
       }
     },
-    [baselineRecordId, postRecordId, subjectId],
+    [baselineRecordId, postRecordId, subjectId, userId],
   );
 
   const runBatchExport = async () => {
@@ -60,7 +64,7 @@ export function useEffectReportExports(options: {
 
     try {
       const path = await save({
-        title: '批量汇总导出（各被试每种情绪和干预条件的最近一次评价）',
+        title: '批量导出当前账号所有 Session 的完整正式评价（含补测）',
         defaultPath: suggestReportFileName({ kind: 'batch' }),
         filters: [{ name: 'CSV', extensions: ['csv'] }],
       });
@@ -69,7 +73,7 @@ export function useEffectReportExports(options: {
         return;
       }
 
-      const result = await exportEffectReport(buildBatchReportPayload({ path }));
+      const result = await exportEffectReport(buildBatchReportPayload({ path, userId }));
       setExportNotice({ severity: 'success', text: `批量汇总已导出：${result.path}` });
     } catch (error) {
       setExportNotice({ severity: 'error', text: describeFriendlyError(error, '导出批量汇总') });

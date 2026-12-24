@@ -1997,8 +1997,19 @@ button.station:focus-visible {
 /* Footer row: the destructive reset sits alone at the stage's bottom edge,
    a full gap away from every CTA (misclick isolation). */
 .stageFooterRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   border-top: 1px solid var(--ee-line);
   padding-top: 12px;
+}
+
+.stageFooterRow > p,
+.stageFooterRow > [role='alert'] {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
 }
 
 /* Ghost danger tier for the skip escape: amber like the warning alerts,

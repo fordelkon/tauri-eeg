@@ -16,6 +16,7 @@ import {
 function entry(overrides: Partial<EffectHistoryEntryView> = {}): EffectHistoryEntryView {
   return {
     subjectId: 's1',
+    session: 1,
     baselineRecordId: 'rec-baseline',
     postRecordId: 'rec-post',
     baselineCreatedAt: '2026-08-01T09:00:00+00:00',
@@ -34,6 +35,18 @@ function entry(overrides: Partial<EffectHistoryEntryView> = {}): EffectHistoryEn
 }
 
 describe('groupHistoryBySubject (历史列表分组)', () => {
+  it('preserves every retest and session of a subject without merging distinct IDs', () => {
+    const groups = groupHistoryBySubject([
+      entry({ subjectId: 'sub-001', session: 1, postRecordId: 'first' }),
+      entry({ subjectId: 'sub-001', session: 1, postRecordId: 'retest' }),
+      entry({ subjectId: 'sub-001', session: 2, postRecordId: 'next' }),
+      entry({ subjectId: 'sub-01', session: 2, postRecordId: 'other' }),
+    ]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].entries.map((row) => row.session)).toEqual([1, 1, 2]);
+    expect(groups[1].entries[0].subjectId).toBe('sub-01');
+  });
+
   it('groups runs per subject, newest run first inside each group', () => {
     const groups = groupHistoryBySubject([
       entry({ subjectId: 's1', postRecordId: 'p-old', postCreatedAt: '2026-08-01T10:00:00+00:00' }),
